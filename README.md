@@ -109,3 +109,14 @@ That commit triggers the first APK build.
   `npx expo install --check` (up to date), `npx tsc --noEmit`, `expo prebuild` with no
   version warnings.
 - Not yet verified: on-device playback/downloads, GitHub Actions APK build after the pin fix.
+- Stream crash fix (2026-12-14, after first successful APK): app force-closed on
+  tapping stream buttons. PlayerScreen now creates the expo-video player once with
+  no source and switches sources via `player.replace()` (previously
+  `useVideoPlayer(url)` released/recreated the native player on every source
+  change, and cleanup/intervals read the possibly-released player unguarded).
+  All player access is try/catch-guarded, progress saves from refs, PiP is disabled
+  in both the VideoView props and the expo-video plugin config, an error boundary
+  wraps the VideoView, and hakunaymatata stream hosts get a browser UA + referer.
+  Android minSdkVersion is explicitly 24 (Android 7.0) via expo-build-properties
+  0.13.3; verified in generated `android/gradle.properties`
+  (`android.minSdkVersion=24`) after prebuild. PiP needs API 26+, so it stays off.

@@ -12,7 +12,11 @@
       "adaptiveIcon": { "backgroundColor": "#0B0F19" },
       "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]
     },
-    "plugins": ["expo-video", "expo-screen-orientation"],
+    "plugins": [
+      ["expo-video", { "supportsPictureInPicture": false, "supportsBackgroundPlayback": false }],
+      ["expo-build-properties", { "android": { "minSdkVersion": 24 } }],
+      "expo-screen-orientation"
+    ],
     "extra": { "developer": "Max" }
   }
 }

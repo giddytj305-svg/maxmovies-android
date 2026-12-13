@@ -34,21 +34,31 @@ export function LiveTVScreen({ navigation }: any) {
 }
 
 export function LivePlayerScreen({ route, navigation }: any) {
-  const { channel } = route.params;
+  const { colors } = useTheme();
+  const channel = route?.params?.channel ?? {};
+  const url = typeof channel.url === 'string' ? channel.url : '';
   const kind = (channel.kind || '').toLowerCase();
-  const isYouTube = kind.includes('youtube') || /youtube\.com|youtu\.be/.test(channel.url || '');
-  if (isYouTube) {
-    return <View style={{ flex: 1, padding: 24, justifyContent: 'center' }}>
-      <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10 }}>{channel.name}</Text>
-      <Text style={{ marginBottom: 18 }}>This channel is a YouTube source, so it opens in YouTube instead of the MaxMovies player.</Text>
-      <Pressable onPress={() => Linking.openURL(channel.url)} style={{ backgroundColor: '#FF0000', padding: 14, borderRadius: 24, alignItems: 'center' }}>
+  const isYouTube = kind.includes('youtube') || /youtube\.com|youtu\.be/.test(url);
+  const isPlayable = /^https?:\/\//i.test(url);
+  // Hooks must run unconditionally, before any early return.
+  React.useEffect(() => {
+    if (!isYouTube && isPlayable) {
+      navigation.replace('Player', { title: String(channel.name ?? 'Live TV'), directUrl: url });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (isYouTube && url) {
+    return <View style={{ flex: 1, padding: 24, justifyContent: 'center', backgroundColor: colors.bg }}>
+      <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10, color: colors.text }}>{channel.name}</Text>
+      <Text style={{ marginBottom: 18, color: colors.muted }}>This channel is a YouTube source, so it opens in YouTube instead of the MaxMovies player.</Text>
+      <Pressable onPress={() => Linking.openURL(url).catch(() => {})} style={{ backgroundColor: '#FF0000', padding: 14, borderRadius: 24, alignItems: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '800' }}>Open in YouTube</Text></Pressable>
     </View>;
   }
-  // HLS / direct streams go through the main player
-  React.useEffect(() => {
-    navigation.replace('Player', { title: channel.name, directUrl: channel.url });
-  }, []);
+  if (!isPlayable) {
+    return <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <ErrorState message="This channel did not return a playable stream URL." onRetry={() => navigation.goBack()} /></View>;
+  }
   return <Loading label={`Connecting to ${channel.name}…`} />;
 }
 
@@ -100,22 +110,29 @@ export function SportsScreen({ navigation }: any) {
 }
 
 export function SportsPlayerScreen({ route, navigation }: any) {
-  const { match, clip } = route.params;
+  const match = route?.params?.match;
+  const clip = route?.params?.clip;
   const { colors } = useTheme();
   const q = useQuery({
-    queryKey: ['sportsChannels', match?.id], enabled: !!match,
+    queryKey: ['sportsChannels', match?.id], enabled: !!match?.playPath,
     queryFn: () => sportsService.channels(match.playPath),
   });
   React.useEffect(() => {
-    if (clip?.url) navigation.replace('Player', { title: clip.title, directUrl: clip.url });
+    if (typeof clip?.url === 'string' && /^https?:\/\//i.test(clip.url)) {
+      navigation.replace('Player', { title: String(clip.title ?? 'Sports clip'), directUrl: clip.url });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   React.useEffect(() => {
     if (!match || q.isLoading) return;
-    const first = (q.data ?? []).find((c: any) => typeof c?.url === 'string' && c.url)
-      || (typeof (q.data as any)?.url === 'string' ? q.data : null);
-    if (first?.url) navigation.replace('Player', { title: `${match.team1?.name} vs ${match.team2?.name}`, directUrl: first.url });
+    const first = (Array.isArray(q.data) ? q.data : []).find((c: any) => typeof c?.url === 'string' && /^https?:\/\//i.test(c.url))
+      || (typeof (q.data as any)?.url === 'string' && /^https?:\/\//i.test((q.data as any).url) ? q.data : null);
+    if (first?.url) navigation.replace('Player', { title: `${match.team1?.name ?? 'Team'} vs ${match.team2?.name ?? 'Team'}`, directUrl: first.url });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data, q.isLoading]);
-  if (clip) return <Loading label="Opening clip…" />;
+  if (clip && typeof clip.url === 'string' && /^https?:\/\//i.test(clip.url)) return <Loading label="Opening clip…" />;
+  if (clip) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <ErrorState message="This clip did not return a playable stream URL." onRetry={() => navigation.goBack()} /></View>;
   if (q.isLoading) return <View style={{ flex: 1, backgroundColor: colors.bg }}><Loading label="Resolving match stream…" /></View>;
   return <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <ErrorState message="No stream source was returned for this match yet. It may not be live, or the source has expired."
