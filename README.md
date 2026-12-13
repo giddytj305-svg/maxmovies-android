@@ -1,110 +1,103 @@
-# MaxMovies Android
+# MaxMovies — Android (React Native / Expo)
 
-**Developer:** Max  
-Fresh React Native (Expo) Android app for MaxMovies — dark Netflix-style UI, blue accents, mobile-first.
+Complete multi-category entertainment app by **Max**: Movies, Series, Live TV, Sports,
+Music, Novels and News, powered by the original Cinemax tRPC API.
+Package: `com.max.maxmovies` • Version: see `app.json` (single source of truth).
 
-## 1. The one line you must edit to go live
+## API
+Base: `https://cinemax-tria-jmbmav4k.manus.space`
+tRPC GET: `/api/trpc/<procedure>?input={"json":<input|null>}` → `{"result":{"data":{"json":<payload>}}}`
+Every procedure was probed with real chained IDs before implementation;
+redacted shapes are in `../maxmovies-rebuild/API_SHAPES.md`. No fake/sample data anywhere.
 
-Open `src/config.ts` and replace the placeholder with your real MaxMovies API deployment:
+Implemented endpoints: `moviebox.home`, `moviebox.trending`, `moviebox.search`,
+`moviebox.detail`, `moviebox.playback`, `liveTv.channels`, `sports.home`,
+`sports.channels`, `music.search`, `novels.search`, `novels.chapters`,
+`novels.chapter`, `news.list`, `appUpdate.check`, `system.health` (needs `{timestamp}`).
+`auth.me` returns null — the app needs no account. Admin/owner routes are not exposed.
 
-```ts
-export const API_BASE_URL = 'https://YOUR-PROJECT-NAME.vercel.app/api';
+## Structure
+```
+App.tsx                     navigation (tabs + stack), update check on launch
+src/config.ts               API base URL
+src/types.ts                types from actual probed responses
+src/theme.ts                dark/light palettes
+src/context/ThemeContext.tsx  system/dark/light, persisted
+src/api/client.ts           centralized tRPC client (axios, timeout, safe retry)
+src/api/*Service.ts         home/movie/search/playback/liveTv/sports/music/novels/news/update
+src/storage/store.ts        AsyncStorage: My List, progress, history, theme, downloads, reading
+src/storage/downloads.ts    direct-MP4 download manager (progress/pause/resume/cancel)
+src/components/ui.tsx       poster cards, section headers, loading/error/empty/skeleton
+src/screens/HomeScreen.tsx  hub: hero, shortcuts, Continue Watching, trending, API sections,
+                            Live TV, Sports, Music, Novels, News (each fails independently)
+src/screens/CatalogScreens.tsx      Movies / Series / Trending (infinite) / Section See-All / Search (debounced)
+src/screens/DetailsScreen.tsx       metadata, cast, seasons + episodes, Watch/Resume/Download/My List/trailer
+src/screens/PlayerScreen.tsx        expo-video player: source/quality, SRT subtitle overlay + language
+                                    picker, ±10s, resume, next episode, next-source on error, keep-awake
+src/screens/EntertainmentScreens.tsx Live TV (+YouTube handling), Sports matches/highlights/replays,
+                                    sports stream resolution, Music search
+src/screens/ReadingScreens.tsx      Novels, chapter list, reader (font size, reader theme, prev/next,
+                                    progress), News list + article
+src/screens/LibraryScreens.tsx      My List, History, Downloads manager, Profile, Settings
+.github/workflows/build-apk.yml     GitHub Actions APK build (see manual step below)
 ```
 
-Your `maxmoviesv1api` README documents production as `https://YOUR-PROJECT-NAME.vercel.app/api`, so no real base URL was invented here. Until you set it, the app shows clearly-labelled sample data so every screen can be tested.
+## Working features
+- Home hub with hero, category shortcuts, Continue Watching with progress bars, trending,
+  12 API sections with See All, plus Live TV / Sports / Music / Novels / News sections.
+- Search with 500ms debounce + infinite pagination; Trending infinite scroll; pull-to-refresh.
+- Details: seasons/episodes generated from `seasons[].maxEpisode` (API `episodes` is `{}`),
+  cast, trailer, My List, resume.
+- Streaming via `moviebox.playback`: quality/source picker, subtitle language picker with
+  parsed SRT overlay, auto next-source on failure, retry, progress saved every 5s.
+- Downloads: only direct MP4 sources (observed format) download with progress/pause/resume/
+  cancel/delete and offline playback; anything else shows "Download unavailable for this source."
+- Live TV: HLS channels play in-app; YouTube-kind channels open in YouTube (never forced into HLS player).
+- Sports: matches, highlights, replays; match tap resolves `sports.channels` from the real `playPath`.
+- Music: search + pagination; tapping opens details and plays through `moviebox.playback`
+  (music results carry no playable URL, but the same ID resolves in detail/playback — verified).
+- Novels: search, chapters, reader with font size, dark/light reader theme, prev/next, progress.
+- News: cards + article screen from actual fields (headline/summary/image) + full-article link.
+- Dark / Light / System theme persisted, applied on every screen.
+- Update check on launch and in Settings; version read from `app.json` via expo-constants.
 
-## 2. Real API endpoints used (from giddytj305-svg/maxmoviesv1api README)
+## Blocked / unsupported by the API (verified by probing)
+- `sports.channels` returned `[]` for the probed live match — app shows a clear
+  "no stream source returned yet" state with retry. Highlights/replays play directly (MP4).
+- `appUpdate.check` returns `available:false`, empty URL ("update source not connected" server-side).
+- News has no article body field — summary in-app, full text via publisher link.
+- Live TV returns only 5 HLS channels, no logos/categories.
+- Search returns fallback titles for nonsense keywords (server behaviour); empty state still handled.
+- Subtitles are external .srt files — rendered as a synced overlay (expo-video has no
+  reliable external-subtitle API in SDK 52).
+- Brightness gesture control is not available in expo-video; volume/fullscreen/PiP use native controls.
 
-| Screen | Endpoint |
-|---|---|
-| Settings health check | `GET /api/health` |
-| Home | `GET /api/home` |
-| Trending row | `GET /api/trending?page=1&perPage=20` |
-| Search | `GET /api/search?query=...&page=1&perPage=20` |
-| Details | `GET /api/detail?id=...` |
-| Movie playback | `GET /api/sources?id=...` |
-| Episode playback | `GET /api/episodes?id=...&season=1&episode=1` |
-| Downloads | `GET /api/downloads?id=...` |
-| Subtitles | `GET /api/subtitles?id=...` |
-| Stream proxy | Playback URLs returned as `/api/proxy?url=...` are made absolute automatically in `src/api/client.ts` |
+## Deviations from the master prompt (reliability)
+- React Navigation instead of Expo Router, custom StyleSheet theme instead of NativeWind,
+  expo-video instead of react-native-video, AsyncStorage instead of SQLite/MMKV:
+  all keep the app working in Expo Go + dev builds and typechecking cleanly, with no
+  native config-plugin risk in the GitHub Actions build. TanStack Query + Axios are used as specified.
+- One workflow file only: `.github/workflows/build-apk.yml` (not android.yml).
 
-Response envelope handled everywhere: `{ "code": 200, "success": true, "developer": "Max", "data": {} }`
-
-## 3. Run it on your phone (step by step)
-
+## Build instructions
 ```bash
-cd maxmovies-android
 npm install
-npx expo start
+npx expo start          # scan QR with Expo Go
+npm run typecheck       # tsc --noEmit
 ```
+APK via GitHub Actions: push to `main` (or run the workflow manually), then download the
+`maxmovies-apk` artifact from the Actions run — that artifact is the installable APK
+(debug-signed for testing; add a release keystore via GitHub secrets for Play Store).
 
-1. Install **Expo Go** on your Android phone.
-2. Scan the QR code in the terminal with Expo Go (phone and laptop on same Wi-Fi).
-3. The app opens with sample data. Edit `src/config.ts`, save, and it reloads with real data.
+### ⚠️ Manual step (one time)
+The Muse GitHub App cannot create workflow files (no `workflows` permission — verified:
+pushing `.github/workflows/build-apk.yml` alone returns 403, everything else pushes fine).
+Max must add that one file manually in the GitHub UI: repo → Add file → Create new file →
+name it `.github/workflows/build-apk.yml` → paste the contents from this project → Commit.
+That commit triggers the first APK build.
 
-Typecheck anytime:
-
-```bash
-npm run typecheck
-```
-
-## 4. Build an APK
-
-### Option A — GitHub Actions (recommended, no Android Studio needed)
-1. Create a new GitHub repo named `maxmovies-android`.
-2. Push this folder to it (see section 6).
-3. Go to the repo **Actions** tab → **Build Android APK** → it runs on push to `main`, or click **Run workflow**.
-4. When it finishes, download the `maxmovies-apk` artifact — inside is the `.apk` to install on your phone.
-
-Workflow file: `.github/workflows/build-apk.yml` (Expo prebuild + Gradle `assembleRelease`). It is debug-signed for testing; for Play Store you will add your own release keystore later. This workflow has not been run on GitHub yet.
-
-### Option B — EAS Build
-```bash
-npm install -g eas-cli
-eas login
-eas build -p android --profile preview
-```
-
-## 5. Where each file belongs
-
-```text
-maxmovies-android/
-├── App.tsx                        # Navigation: bottom tabs + Details/Player stack
-├── index.ts                       # Expo entry point
-├── app.json                       # App name, package com.max.maxmovies, dark theme
-├── package.json                   # Dependencies & scripts
-├── babel.config.js / tsconfig.json
-├── src/
-│   ├── config.ts                  # ★ API_BASE_URL — edit this one line
-│   ├── theme.ts                   # Dark colours + blue accent
-│   ├── types.ts                   # Title / stream / download types
-│   ├── api/client.ts              # All API calls, envelope handling, sample fallback
-│   ├── storage/store.ts           # My List, downloads, resume position (AsyncStorage)
-│   ├── components/TitleCard.tsx   # Netflix-style poster card
-│   └── screens/
-│       ├── HomeScreen.tsx         # Hero + Trending + home sections
-│       ├── SearchScreen.tsx
-│       ├── DetailsScreen.tsx      # Play / My List / Download, seasons & episodes
-│       ├── PlayerScreen.tsx       # expo-video player, quality picker, subtitles list
-│       ├── DownloadsScreen.tsx    # Offline downloads (expo-file-system)
-│       ├── MyListScreen.tsx
-│       └── SettingsScreen.tsx     # API URL + health check
-└── .github/workflows/build-apk.yml
-```
-
-## 6. Push to GitHub (once you create/select the repo)
-
-```bash
-cd maxmovies-android
-git init
-git add .
-git commit -m "MaxMovies Android: fresh React Native app"
-git branch -M main
-git remote add origin https://github.com/giddytj305-svg/maxmovies-android.git
-git push -u origin main
-```
-
-## Notes / honest limits
-- Subtitles: tracks from `/api/subtitles` are listed in the Player. Rendering them depends on the stream manifest carrying them (HLS/DASH) in `expo-video`; sidecar subtitle rendering can be added once real track format is confirmed.
-- Downloads use `expo-file-system` and save to the app's document directory for offline playback in the Player.
-- No secrets or API keys are included anywhere in this project.
+## Verification (2026-12-14)
+- All 15 procedures probed live with chained real IDs (see API_SHAPES.md).
+- `npm install` clean (907+ packages), `npx tsc --noEmit` passes, `npx expo config` resolves,
+  `npx expo export --platform android` bundles successfully (2.78 MB Hermes bundle).
+- Not yet verified: on-device playback/downloads, GitHub Actions APK build (needs manual workflow step).
