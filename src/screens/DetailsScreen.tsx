@@ -113,12 +113,13 @@ export default function DetailsScreen({ route, navigation }: any) {
           <FlatList horizontal data={d.cast.slice(0, 30)} keyExtractor={(c, i) => `${c.staffId}-${i}`}
             showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}
             renderItem={({ item }) => (
-              <View style={{ width: 76, alignItems: 'center' }}>
+              <Pressable style={{ width: 76, alignItems: 'center' }}
+                onPress={() => navigation.navigate('CastProfile', { member: item, fromTitleId: d.id, fromTitle: d.title })}>
                 {item.avatar ? <Image source={{ uri: item.avatar }} style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.card }} />
                   : <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.card }} />}
                 <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11, fontWeight: '600', textAlign: 'center', marginTop: 5 }}>{item.name}</Text>
                 <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10 }}>{item.character}</Text>
-              </View>)} />
+              </Pressable>)} />
         </> : null}
       </View>
 

@@ -135,3 +135,29 @@ That commit triggers the first APK build.
   fallback (doc Part 4 truncated — missing full provider auth/header/signing
   details), auth login (app is no-login per spec), Cinemax GitHub update
   manifest (that is the Cinemax app's, not MaxMovies').
+
+## Custom player, cast profiles, novels redesign (2026-12-14)
+
+- **Custom Netflix-style player** (`PlayerScreen`): native controls off.
+  Tap toggles overlay (auto-hides ~3s while playing), top bar with back /
+  title / episode, centre −10s / play-pause / +10s, seek bar with buffered +
+  progress + scrub preview (PanResponder, no new native deps, Android 7+),
+  current/total time, quality/source, subtitle and speed (0.5–2x) menus,
+  lock controls, fullscreen via orientation lock. Crash-fix architecture
+  preserved: player created once, `replace()` source switches, all player
+  access guarded, PiP off, progress saved from refs, subtitle media-proxy.
+- **Cast profiles** (`CastProfileScreen`): tapping a cast photo opens a
+  full-width photo, name, role (staffType 1 Actor / 2 Director / 3 Writer,
+  probed live) and character, then Filmography. Filmography is VERIFIED:
+  `moviebox.search` by name mixes real credits with title-word matches
+  (probe: "Lili Reinhart" returned Riverdale / Hal & Harper / Chemical
+  Hearts but also "White Lily" / "Assault Lily"), so each candidate is
+  checked via `moviebox.detail` and only shown if its cast contains the
+  member's `staffId`. Current title excluded, deduped, poster grid opens
+  Details. No invented endpoints.
+- **Novels redesign** (`ReadingScreens`): book-like serif typography, gold
+  ornament framing, 2-column framed cover grid (real cover/author/score/
+  chapters/genres fields), framed novel header with Contents list of
+  numbered chapter rows (reading chapter highlighted), reader with chapter
+  heading, ornament dividers, drop-cap first paragraph, justified serif
+  body, font-size control and dark/light reading themes preserved.

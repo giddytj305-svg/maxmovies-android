@@ -10,6 +10,7 @@ import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import HomeScreen from './src/screens/HomeScreen';
 import DetailsScreen from './src/screens/DetailsScreen';
 import PlayerScreen from './src/screens/PlayerScreen';
+import CastProfileScreen from './src/screens/CastProfileScreen';
 import { CatalogScreen, SectionListScreen, SearchScreen } from './src/screens/CatalogScreens';
 import { LiveTVScreen, LivePlayerScreen, SportsScreen, SportsPlayerScreen, MusicScreen } from './src/screens/EntertainmentScreens';
 import { NovelsScreen, NovelChaptersScreen, ReaderScreen, NewsScreen, NewsArticleScreen } from './src/screens/ReadingScreens';
@@ -60,6 +61,7 @@ function Root() {
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="Details" component={DetailsScreen} />
         <Stack.Screen name="Player" component={PlayerScreen} />
+        <Stack.Screen name="CastProfile" component={CastProfileScreen} />
         <Stack.Screen name="SectionList" component={SectionListScreen}
           options={({ route }: any) => ({ headerShown: true, title: route.params.sectionTitle })} />
         <Stack.Screen name="Catalog" component={CatalogScreen}

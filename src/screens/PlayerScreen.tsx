@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet, PanResponder } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -31,6 +31,13 @@ function parseSrt(raw: string): Cue[] {
 function isPlayableUrl(url: unknown): url is string {
   return typeof url === 'string' && /^(https?|file|content):\/\//i.test(url.trim());
 }
+function fmtTime(sec: number): string {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const s = Math.floor(sec);
+  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const r = s % 60;
+  const mm = h ? String(m).padStart(2, '0') : String(m);
+  return `${h ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
+}
 
 // Native streams are fetched directly from the provider CDN (media-proxy is
 // web-only for streams, per Cinemax doc); headers only for hakunaymatata
@@ -50,7 +57,7 @@ class PlayerErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <View style={{ width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <Text style={{ color: '#fff', fontWeight: '700', textAlign: 'center' }}>
             The video player could not start for this source.
           </Text>
@@ -61,6 +68,9 @@ class PlayerErrorBoundary extends React.Component<
   }
 }
 
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+type Menu = 'quality' | 'subtitles' | 'speed' | null;
+
 export default function PlayerScreen({ route, navigation }: any) {
   useKeepAwake();
   const { colors } = useTheme();
@@ -70,14 +80,26 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [subtitle, setSubtitle] = useState<SubtitleTrack | null>(null);
   const [cues, setCues] = useState<Cue[]>([]);
   const [now, setNow] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [boundaryKey, setBoundaryKey] = useState(0);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [menu, setMenu] = useState<Menu>(null);
+  const [speed, setSpeed] = useState(1);
+  const [locked, setLocked] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [scrubSec, setScrubSec] = useState<number | null>(null);
   const resumed = useRef(false);
   const loadedUrlRef = useRef<string | null>(null);
   const positionRef = useRef(0);
   const durationRef = useRef(0);
   const triedRef = useRef<Set<string>>(new Set());
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seekWidth = useRef(1);
+  const stateRef = useRef({ isPlaying, menu, locked });
+  stateRef.current = { isPlaying, menu, locked };
 
   const playback = useQuery({
     queryKey: ['playback', p.id, season, episode],
@@ -104,7 +126,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   // (null -> stream, quality switch, error fallback), and reading the old
   // player afterwards can crash natively. Source changes go through replace().
   const player = useVideoPlayer(null, (pl) => {
-    try { pl.timeUpdateEventInterval = 1; } catch { /* player not ready */ }
+    try { pl.timeUpdateEventInterval = 0.5; } catch { /* player not ready */ }
   });
 
   const advanceOrFail = useCallback((message?: string) => {
@@ -130,6 +152,7 @@ export default function PlayerScreen({ route, navigation }: any) {
       advanceOrFail('The video player could not load this source.');
       return;
     }
+    try { player.playbackRate = speed; } catch { /* ignore */ }
     try { player.play(); } catch { /* statusChange will surface real errors */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.url]);
@@ -165,7 +188,10 @@ export default function PlayerScreen({ route, navigation }: any) {
     try {
       statusSub = player.addListener('statusChange', ({ status, error }: any) => {
         if (status === 'readyToPlay') {
-          try { durationRef.current = player.duration || 0; } catch { /* ignore */ }
+          try {
+            durationRef.current = player.duration || 0;
+            setDuration(durationRef.current);
+          } catch { /* ignore */ }
           if (!resumed.current) {
             resumed.current = true;
             if (p.resumeSec && p.resumeSec > 5) {
@@ -180,16 +206,22 @@ export default function PlayerScreen({ route, navigation }: any) {
       playingSub = player.addListener('playingChange', ({ isPlaying: playing }: any) => setIsPlaying(!!playing));
     } catch { /* ignore */ }
     try {
-      timeSub = player.addListener('timeUpdate', ({ currentTime }: any) => {
+      timeSub = player.addListener('timeUpdate', ({ currentTime, bufferedPosition }: any) => {
         if (typeof currentTime === 'number' && isFinite(currentTime)) {
           positionRef.current = currentTime;
           setNow(currentTime);
         }
+        if (typeof bufferedPosition === 'number' && isFinite(bufferedPosition)) setBuffered(bufferedPosition);
+        try {
+          const d = player.duration || 0;
+          if (d && d !== durationRef.current) { durationRef.current = d; setDuration(d); }
+        } catch { /* ignore */ }
       });
     } catch { /* ignore */ }
     const save = setInterval(saveProgress, 5000);
     return () => {
       clearInterval(save);
+      if (hideTimer.current) clearTimeout(hideTimer.current);
       try { statusSub?.remove(); } catch { /* ignore */ }
       try { playingSub?.remove(); } catch { /* ignore */ }
       try { timeSub?.remove(); } catch { /* ignore */ }
@@ -199,20 +231,68 @@ export default function PlayerScreen({ route, navigation }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player]);
 
-  const safeSeek = (delta: number) => {
+  const scheduleHide = useCallback(() => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => {
+      const s = stateRef.current;
+      if (s.isPlaying && !s.menu && !s.locked) setControlsVisible(false);
+    }, 3000);
+  }, []);
+  const showControls = useCallback(() => { setControlsVisible(true); scheduleHide(); }, [scheduleHide]);
+  useEffect(() => { if (isPlaying) scheduleHide(); else setControlsVisible(true); }, [isPlaying, scheduleHide]);
+  useEffect(() => { if (!menu) scheduleHide(); }, [menu, scheduleHide]);
+
+  const safeSeekTo = useCallback((target: number) => {
     try {
-      const target = Math.max(0, (player.currentTime || 0) + delta);
-      player.currentTime = target;
-      positionRef.current = target;
-      setNow(target);
+      const clamped = Math.max(0, durationRef.current ? Math.min(target, durationRef.current) : target);
+      player.currentTime = clamped;
+      positionRef.current = clamped;
+      setNow(clamped);
     } catch { /* ignore */ }
-  };
+  }, [player]);
+  const safeSeek = (delta: number) => { showControls(); safeSeekTo(positionRef.current + delta); };
   const safeTogglePlay = () => {
+    showControls();
     try { if (player.playing) player.pause(); else player.play(); } catch { /* ignore */ }
   };
+  const setPlaybackSpeed = (rate: number) => {
+    setSpeed(rate);
+    try { player.playbackRate = rate; } catch { /* ignore */ }
+    setMenu(null); showControls();
+  };
+  const toggleFullscreen = async () => {
+    showControls();
+    try {
+      if (isFullscreen) {
+        await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+        setIsFullscreen(false);
+      } else {
+        await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+        setIsFullscreen(true);
+      }
+    } catch { /* orientation unavailable */ }
+  };
+
+  // Seek bar gestures (PanResponder — no native deps, works on Android 7+).
+  const seekFromX = (x: number) => {
+    const ratio = Math.max(0, Math.min(1, x / Math.max(1, seekWidth.current)));
+    return ratio * (durationRef.current || 0);
+  };
+  const panResponder = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (e) => { setScrubSec(seekFromX(e.nativeEvent.locationX)); },
+    onPanResponderMove: (e) => { setScrubSec(seekFromX(e.nativeEvent.locationX)); },
+    onPanResponderRelease: (e) => { safeSeekTo(seekFromX(e.nativeEvent.locationX)); setScrubSec(null); showControls(); },
+    onPanResponderTerminate: () => setScrubSec(null),
+  })).current;
 
   const cue = cues.find((c) => now >= c.start && now <= c.end);
   const hasNext = p.isSeries && p.maxEpisode && episode >= 1 && episode < p.maxEpisode;
+  const displaySec = scrubSec ?? now;
+  const progressRatio = duration ? Math.max(0, Math.min(1, displaySec / duration)) : 0;
+  const bufferedRatio = duration ? Math.max(0, Math.min(1, buffered / duration)) : 0;
+  const subtitles = playback.data?.subtitles ?? [];
 
   if (playback.isLoading) return <View style={{ flex: 1, backgroundColor: '#000' }}><Loading label="Resolving stream…" /></View>;
   if (playback.isError) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -225,70 +305,199 @@ export default function PlayerScreen({ route, navigation }: any) {
       setSourceIdx(0); setBoundaryKey((k) => k + 1); playback.refetch();
     }} /></View>;
 
+  const menuButton = (icon: string, label: string, target: Exclude<Menu, null>) => (
+    <Pressable hitSlop={8} onPress={() => { setMenu(menu === target ? null : target); setControlsVisible(true); }}
+      style={styles.iconBtn}>
+      <Ionicons name={icon as any} size={22} color="#fff" />
+      <Text style={styles.iconLabel}>{label}</Text>
+    </Pressable>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
-      <View style={{ paddingTop: 48, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Pressable onPress={() => navigation.goBack()}><Ionicons name="arrow-back" size={26} color="#fff" /></Pressable>
-        <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '800', fontSize: 16, flex: 1 }}>
-          {p.title}{p.isSeries && episode ? `  •  S${season} E${episode}` : ''}</Text>
-      </View>
-      <View>
-        <PlayerErrorBoundary key={boundaryKey} onError={(message) => advanceOrFail(message)}>
-          <VideoView player={player} style={{ width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000' }}
-            nativeControls allowsFullscreen allowsPictureInPicture={false}
-            startsPictureInPictureAutomatically={false} contentFit="contain" />
-        </PlayerErrorBoundary>
-        {cue ? <View style={styles.cueWrap}><Text style={styles.cue}>{cue.text}</Text></View> : null}
-      </View>
-      <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }}>
-        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-          <Pressable style={[styles.chip, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => safeSeek(-10)}>
-            <Text style={{ color: colors.text, fontWeight: '700' }}>−10s</Text></Pressable>
-          <Pressable style={[styles.chip, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => safeSeek(10)}>
-            <Text style={{ color: colors.text, fontWeight: '700' }}>+10s</Text></Pressable>
-          <Pressable style={[styles.chip, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={safeTogglePlay}>
-            <Text style={{ color: colors.text, fontWeight: '700' }}>{isPlaying ? 'Pause' : 'Play'}</Text></Pressable>
-          {hasNext ? <Pressable style={[styles.chip, { backgroundColor: colors.accent }]}
-            onPress={() => navigation.replace('Player', { ...p, episode: episode + 1, resumeSec: 0 })}>
-            <Text style={{ color: '#fff', fontWeight: '800' }}>Next Episode →</Text></Pressable> : null}
-        </View>
+      <PlayerErrorBoundary key={boundaryKey} onError={(message) => advanceOrFail(message)}>
+        <VideoView player={player} style={{ flex: 1, backgroundColor: '#000' }}
+          nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
+          startsPictureInPictureAutomatically={false} contentFit="contain" />
+      </PlayerErrorBoundary>
 
-        <Text style={[styles.heading, { color: colors.text }]}>Quality / Source</Text>
-        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-          {streams.map((s, i) => (
-            <Pressable key={s.id || i} onPress={() => { setSourceIdx(i); setFailed(null); }}
-              style={[styles.chip, { backgroundColor: i === sourceIdx ? colors.accent : colors.card, borderColor: colors.border }]}>
-              <Text style={{ color: i === sourceIdx ? '#fff' : colors.text, fontWeight: '700' }}>
-                {s.label || s.format}{s.size ? ` • ${(s.size / 1048576).toFixed(0)} MB` : ''}</Text>
-            </Pressable>))}
-        </View>
+      {/* tap layer toggles controls */}
+      <Pressable style={StyleSheet.absoluteFill}
+        onPress={() => {
+          if (locked) { setControlsVisible((v) => !v); return; }
+          if (menu) { setMenu(null); return; }
+          if (controlsVisible) setControlsVisible(false); else showControls();
+        }} />
 
-        <Text style={[styles.heading, { color: colors.text }]}>Subtitles</Text>
-        {playback.data?.subtitles?.length ? (
-          <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-            <Pressable onPress={() => setSubtitle(null)}
-              style={[styles.chip, { backgroundColor: !subtitle ? colors.accent : colors.card, borderColor: colors.border }]}>
-              <Text style={{ color: !subtitle ? '#fff' : colors.text, fontWeight: '700' }}>Off</Text></Pressable>
-            {playback.data.subtitles.map((s) => (
-              <Pressable key={s.code + s.url} onPress={() => setSubtitle(s)}
-                style={[styles.chip, { backgroundColor: subtitle?.code === s.code ? colors.accent : colors.card, borderColor: colors.border }]}>
-                <Text style={{ color: subtitle?.code === s.code ? '#fff' : colors.text, fontWeight: '700' }}>{s.language || s.code}</Text>
-              </Pressable>))}
+      {cue ? (
+        <View pointerEvents="none" style={[styles.cueWrap, { bottom: controlsVisible && !locked ? 118 : 36 }]}>
+          <Text style={styles.cue}>{cue.text}</Text>
+        </View>
+      ) : null}
+
+      {locked ? (
+        controlsVisible ? (
+          <Pressable onPress={() => { setLocked(false); showControls(); }} style={styles.lockBtn} hitSlop={12}>
+            <Ionicons name="lock-closed" size={24} color="#fff" />
+            <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700', marginTop: 2 }}>Unlock</Text>
+          </Pressable>
+        ) : null
+      ) : controlsVisible ? (
+        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+          {/* top bar */}
+          <View style={styles.topBar}>
+            <Pressable hitSlop={10} onPress={() => navigation.goBack()}>
+              <Ionicons name="arrow-back" size={27} color="#fff" />
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{p.title}</Text>
+              {p.isSeries && episode ? (
+                <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 }}>
+                  Season {season} • Episode {episode}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable hitSlop={10} onPress={() => { setLocked(true); setMenu(null); setControlsVisible(false); }}>
+              <Ionicons name="lock-open-outline" size={23} color="#fff" />
+            </Pressable>
           </View>
-        ) : <Text style={{ color: colors.muted }}>No subtitles returned for this source.</Text>}
-        <Text style={{ color: colors.muted, marginTop: 20, fontSize: 12 }}>
-          Tip: use the fullscreen button on the player for landscape. Progress is saved automatically for Continue Watching.
-        </Text>
-      </ScrollView>
+
+          {/* center transport */}
+          <View pointerEvents="box-none" style={styles.centerRow}>
+            <Pressable hitSlop={14} onPress={() => safeSeek(-10)} style={styles.centerBtn}>
+              <Ionicons name="play-back" size={34} color="#fff" />
+              <Text style={styles.centerLabel}>10</Text>
+            </Pressable>
+            <Pressable hitSlop={14} onPress={safeTogglePlay} style={styles.playBtn}>
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={44} color="#fff" />
+            </Pressable>
+            <Pressable hitSlop={14} onPress={() => safeSeek(10)} style={styles.centerBtn}>
+              <Ionicons name="play-forward" size={34} color="#fff" />
+              <Text style={styles.centerLabel}>10</Text>
+            </Pressable>
+          </View>
+
+          {/* bottom controls */}
+          <View style={styles.bottomBar}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.timeText}>{fmtTime(displaySec)}</Text>
+              <View style={styles.seekTrack}
+                onLayout={(e) => { seekWidth.current = e.nativeEvent.layout.width; }}
+                {...panResponder.panHandlers}>
+                <View style={styles.seekBase} />
+                <View style={[styles.seekBuffered, { width: `${bufferedRatio * 100}%` }]} />
+                <View style={[styles.seekProgress, { width: `${progressRatio * 100}%`, backgroundColor: colors.accent }]} />
+                <View style={[styles.seekThumb, { left: `${progressRatio * 100}%`, backgroundColor: colors.accent }]} />
+              </View>
+              <Text style={styles.timeText}>{duration ? fmtTime(duration) : '--:--'}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 18 }}>
+                {menuButton('settings-outline', current?.label || 'Quality', 'quality')}
+                {menuButton('chatbubble-ellipses-outline', subtitle ? (subtitle.language || subtitle.code) : 'Subtitles', 'subtitles')}
+                {menuButton('speedometer-outline', `${speed}x`, 'speed')}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
+                {hasNext ? (
+                  <Pressable hitSlop={8} onPress={() => navigation.replace('Player', { ...p, episode: episode + 1, resumeSec: 0 })}
+                    style={styles.iconBtn}>
+                    <Ionicons name="play-skip-forward" size={22} color="#fff" />
+                    <Text style={styles.iconLabel}>Next Ep</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable hitSlop={8} onPress={toggleFullscreen} style={styles.iconBtn}>
+                  <Ionicons name={isFullscreen ? 'contract' : 'expand'} size={23} color="#fff" />
+                  <Text style={styles.iconLabel}>{isFullscreen ? 'Exit' : 'Full'}</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          {/* menus */}
+          {menu ? (
+            <View style={styles.menuSheet}>
+              <Text style={styles.menuTitle}>
+                {menu === 'quality' ? 'Quality / Source' : menu === 'subtitles' ? 'Subtitles' : 'Playback speed'}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {menu === 'quality' ? streams.map((s, i) => (
+                  <Pressable key={s.id || i}
+                    onPress={() => { setSourceIdx(i); setFailed(null); setMenu(null); showControls(); }}
+                    style={[styles.chip, { backgroundColor: i === sourceIdx ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
+                    <Text style={{ color: '#fff', fontWeight: '700' }}>
+                      {s.label || s.format}{s.size ? ` • ${(s.size / 1048576).toFixed(0)} MB` : ''}
+                    </Text>
+                  </Pressable>
+                )) : menu === 'subtitles' ? (
+                  subtitles.length ? <>
+                    <Pressable onPress={() => { setSubtitle(null); setMenu(null); showControls(); }}
+                      style={[styles.chip, { backgroundColor: !subtitle ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
+                      <Text style={{ color: '#fff', fontWeight: '700' }}>Off</Text>
+                    </Pressable>
+                    {subtitles.map((s) => (
+                      <Pressable key={s.code + s.url}
+                        onPress={() => { setSubtitle(s); setMenu(null); showControls(); }}
+                        style={[styles.chip, { backgroundColor: subtitle?.code === s.code ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
+                        <Text style={{ color: '#fff', fontWeight: '700' }}>{s.language || s.code}</Text>
+                      </Pressable>
+                    ))}
+                  </> : <Text style={{ color: 'rgba(255,255,255,0.8)' }}>No subtitles returned for this source.</Text>
+                ) : SPEEDS.map((rate) => (
+                  <Pressable key={rate} onPress={() => setPlaybackSpeed(rate)}
+                    style={[styles.chip, { backgroundColor: speed === rate ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
+                    <Text style={{ color: '#fff', fontWeight: '700' }}>{rate}x</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
+
 const styles = StyleSheet.create({
-  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1 },
-  heading: { fontSize: 16, fontWeight: '800', marginTop: 22, marginBottom: 10 },
-  cueWrap: { position: 'absolute', bottom: 14, left: 16, right: 16, alignItems: 'center' },
+  topBar: {
+    position: 'absolute', top: 0, left: 0, right: 0,
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+    paddingTop: 46, paddingHorizontal: 16, paddingBottom: 26,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  centerRow: {
+    position: 'absolute', left: 0, right: 0, top: '42%',
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 44,
+  },
+  centerBtn: { alignItems: 'center', padding: 10 },
+  centerLabel: { color: '#fff', fontSize: 11, fontWeight: '800', marginTop: -2 },
+  playBtn: {
+    width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.65)',
+  },
+  bottomBar: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
+    paddingHorizontal: 16, paddingTop: 22, paddingBottom: 26,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  timeText: { color: '#fff', fontSize: 12, fontWeight: '700', minWidth: 42, textAlign: 'center' },
+  seekTrack: { flex: 1, height: 26, justifyContent: 'center' },
+  seekBuffered: { position: 'absolute', left: 0, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.45)' },
+  seekProgress: { position: 'absolute', left: 0, height: 4, borderRadius: 2 },
+  seekThumb: { position: 'absolute', width: 15, height: 15, borderRadius: 8, marginLeft: -7 },
+  seekBase: { position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },
+  iconBtn: { alignItems: 'center', minWidth: 44 },
+  iconLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 10, fontWeight: '700', marginTop: 2 },
+  menuSheet: {
+    position: 'absolute', left: 14, right: 14, bottom: 118,
+    backgroundColor: 'rgba(10,15,26,0.94)', borderRadius: 18, padding: 16,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)',
+  },
+  menuTitle: { color: '#fff', fontSize: 15, fontWeight: '800', marginBottom: 12 },
+  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },
+  cueWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
   cue: { color: '#fff', backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, fontSize: 15, textAlign: 'center' },
+  lockBtn: {
+    position: 'absolute', left: 18, top: '46%', alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10,
+  },
 });

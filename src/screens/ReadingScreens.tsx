@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image, TextInput, Linking, FlatList } from 'react-native';
+import { View, Text, ScrollView, Pressable, Image, TextInput, Linking, FlatList, StyleSheet, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { novelsService } from '../api/novelsService';
@@ -9,31 +9,64 @@ import { Loading, ErrorState, EmptyState } from '../components/ui';
 import { store } from '../storage/store';
 import type { Novel } from '../types';
 
+// Book-like design: system serif, framed covers, gold ornament accents.
+const SERIF = 'serif';
+const GOLD = '#C9A227';
+
+function Ornament({ color = GOLD }: { color?: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: color, opacity: 0.55 }} />
+      <Text style={{ color, fontSize: 13 }}>✦</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: color, opacity: 0.55 }} />
+    </View>
+  );
+}
+
 export function NovelsScreen({ navigation }: any) {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
   const [text, setText] = useState('love');
   const [keyword, setKeyword] = useState('love');
   useEffect(() => { const t = setTimeout(() => setKeyword(text.trim() || 'love'), 500); return () => clearTimeout(t); }, [text]);
   const q = useQuery({ queryKey: ['novels', keyword], queryFn: () => novelsService.search(keyword) });
+  const colW = (width - 16 * 2 - 14) / 2;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: 56 }}>
-      <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900', paddingHorizontal: 16 }}>Novels</Text>
-      <TextInput value={text} onChangeText={setText} placeholder="Search novels…" placeholderTextColor={colors.muted}
-        style={{ margin: 16, paddingHorizontal: 16, paddingVertical: 13, borderRadius: 14, backgroundColor: colors.card,
-          color: colors.text, borderWidth: 1, borderColor: colors.border }} />
-      {q.isLoading ? <Loading /> : q.isError ? <ErrorState message="Novel search failed." onRetry={() => q.refetch()} />
-        : !q.data?.length ? <EmptyState message="No novels found." />
-        : <FlatList data={q.data} keyExtractor={(n) => n.id} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
+      <View style={{ paddingHorizontal: 16 }}>
+        <Text style={{ color: GOLD, fontFamily: SERIF, letterSpacing: 3, fontSize: 11, fontWeight: '700' }}>THE LIBRARY</Text>
+        <Text style={{ color: colors.text, fontFamily: SERIF, fontSize: 34, fontWeight: '700', marginTop: 2 }}>Novels</Text>
+        <Ornament />
+        <TextInput value={text} onChangeText={setText} placeholder="Search the shelves…" placeholderTextColor={colors.muted}
+          style={{ paddingHorizontal: 18, paddingVertical: 13, borderRadius: 26, backgroundColor: colors.card,
+            color: colors.text, borderWidth: 1, borderColor: GOLD, fontFamily: SERIF, fontSize: 15 }} />
+      </View>
+      {q.isLoading ? <Loading label="Opening the library…" />
+        : q.isError ? <ErrorState message="Novel search failed." onRetry={() => q.refetch()} />
+        : !q.data?.length ? <EmptyState message="No novels found on these shelves." />
+        : <FlatList data={q.data} keyExtractor={(n) => n.id} numColumns={2}
+            columnWrapperStyle={{ gap: 14, paddingHorizontal: 16 }}
+            contentContainerStyle={{ paddingTop: 18, paddingBottom: 28 }}
             renderItem={({ item: n }) => (
               <Pressable onPress={() => navigation.navigate('NovelChapters', { novel: n })}
-                style={{ flexDirection: 'row', gap: 12, padding: 10, borderRadius: 14, borderWidth: 1, marginBottom: 10,
-                  backgroundColor: colors.card, borderColor: colors.border }}>
-                <Image source={{ uri: n.cover }} style={{ width: 62, height: 92, borderRadius: 10, backgroundColor: colors.surface }} />
-                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800' }}>{n.title}</Text>
-                  <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{n.author} • {n.totalChapters} chapters • ★ {n.score}</Text>
-                  <Text numberOfLines={3} style={{ color: colors.muted, fontSize: 12, marginTop: 5 }}>{n.description}</Text>
+                style={[styles.bookCard, { width: colW, backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={[styles.coverFrame, { borderColor: GOLD }]}>
+                  {n.cover
+                    ? <Image source={{ uri: n.cover }} resizeMode="cover" style={{ width: '100%', height: colW * 1.32, backgroundColor: colors.surface }} />
+                    : <View style={{ width: '100%', height: colW * 1.32, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+                        <Ionicons name="book-outline" size={36} color={GOLD} /></View>}
                 </View>
+                <Text numberOfLines={2} style={{ color: colors.text, fontFamily: SERIF, fontWeight: '700', fontSize: 15, marginTop: 10, lineHeight: 19 }}>{n.title}</Text>
+                <Text numberOfLines={1} style={{ color: colors.muted, fontFamily: SERIF, fontStyle: 'italic', fontSize: 12, marginTop: 3 }}>
+                  by {n.author || 'Unknown author'}
+                </Text>
+                <Text style={{ color: GOLD, fontSize: 11, fontWeight: '700', marginTop: 6 }}>
+                  {[n.totalChapters ? `${n.totalChapters} chapters` : '',
+                    n.score && n.score !== '0' ? `★ ${n.score}` : ''].filter(Boolean).join('   •   ')}
+                </Text>
+                {n.genres?.length ? (
+                  <Text numberOfLines={1} style={{ color: colors.accent, fontSize: 11, marginTop: 3 }}>{n.genres.join(' • ')}</Text>
+                ) : null}
               </Pressable>)} />}
     </View>
   );
@@ -47,27 +80,73 @@ export function NovelChaptersScreen({ route, navigation }: any) {
   useEffect(() => { store.getReading().then((l) => setResumeChapter(l.find((x) => x.novelId === novel.id)?.chapterNumber ?? null)); }, [novel.id]);
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <View style={{ flexDirection: 'row', gap: 14, padding: 16, paddingTop: 56 }}>
-        <Image source={{ uri: novel.cover }} style={{ width: 84, height: 126, borderRadius: 12, backgroundColor: colors.card }} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900' }}>{novel.title}</Text>
-          <Text style={{ color: colors.muted, marginTop: 4 }}>{novel.author}</Text>
-          <Text style={{ color: colors.accent, marginTop: 2 }}>{(novel.genres ?? []).join(' • ')}</Text>
-          {resumeChapter ? <Pressable onPress={() => navigation.navigate('Reader', { novel, chapterNumber: resumeChapter })}
-            style={{ backgroundColor: colors.accent, alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22, marginTop: 12 }}>
-            <Text style={{ color: '#fff', fontWeight: '800' }}>Continue Chapter {resumeChapter}</Text></Pressable> : null}
+      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={10}>
+        <Ionicons name="arrow-back" size={24} color={colors.text} />
+      </Pressable>
+      <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>
+        <View style={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 8 }}>
+          <View style={[styles.heroFrame, { borderColor: GOLD, backgroundColor: colors.card }]}>
+            {novel.cover
+              ? <Image source={{ uri: novel.cover }} resizeMode="cover" style={{ width: 150, height: 210, borderRadius: 6 }} />
+              : <View style={{ width: 150, height: 210, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="book-outline" size={54} color={GOLD} /></View>}
+          </View>
+          <Text style={{ color: colors.text, fontFamily: SERIF, fontSize: 25, fontWeight: '700', textAlign: 'center', marginTop: 16, lineHeight: 31 }}>
+            {novel.title}
+          </Text>
+          <Text style={{ color: colors.muted, fontFamily: SERIF, fontStyle: 'italic', marginTop: 5 }}>
+            by {novel.author || 'Unknown author'}
+          </Text>
+          <View style={{ width: 180 }}><Ornament /></View>
+          <Text style={{ color: GOLD, fontSize: 12, fontWeight: '700' }}>
+            {[novel.totalChapters ? `${novel.totalChapters} chapters` : '',
+              novel.score && novel.score !== '0' ? `★ ${novel.score}` : ''].filter(Boolean).join('   •   ')}
+          </Text>
+          {novel.genres?.length ? (
+            <Text style={{ color: colors.accent, marginTop: 5, fontSize: 12, fontWeight: '600' }}>{novel.genres.join('  •  ')}</Text>
+          ) : null}
+          {resumeChapter ? (
+            <Pressable onPress={() => navigation.navigate('Reader', { novel, chapterNumber: resumeChapter })}
+              style={{ backgroundColor: colors.accent, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 26, marginTop: 16 }}>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>Continue Chapter {resumeChapter}</Text>
+            </Pressable>
+          ) : null}
+          {novel.description ? (
+            <Text style={{ color: colors.muted, fontFamily: SERIF, fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 16 }}>
+              {novel.description}
+            </Text>
+          ) : null}
         </View>
-      </View>
-      {novel.description ? <Text numberOfLines={4} style={{ color: colors.muted, paddingHorizontal: 16, lineHeight: 20 }}>{novel.description}</Text> : null}
-      {q.isLoading ? <Loading label="Loading chapters…" />
-        : q.isError ? <ErrorState message="Could not load chapters." onRetry={() => q.refetch()} />
-        : !q.data?.length ? <EmptyState message="No chapters returned for this novel." />
-        : <FlatList data={q.data} keyExtractor={(c) => c.id} contentContainerStyle={{ padding: 16 }}
-            renderItem={({ item }) => (
-              <Pressable onPress={() => navigation.navigate('Reader', { novel, chapterNumber: item.number })}
-                style={{ padding: 14, borderRadius: 12, borderWidth: 1, marginBottom: 8, backgroundColor: colors.card, borderColor: colors.border }}>
-                <Text style={{ color: colors.text, fontWeight: '600' }}>{item.title || `Chapter ${item.number}`}</Text>
-              </Pressable>)} />}
+        <View style={{ paddingHorizontal: 16, marginTop: 20 }}>
+          <Text style={{ color: colors.text, fontFamily: SERIF, fontSize: 19, fontWeight: '700' }}>Contents</Text>
+          <Ornament />
+        </View>
+        {q.isLoading ? <Loading label="Loading chapters…" />
+          : q.isError ? <ErrorState message="Could not load chapters." onRetry={() => q.refetch()} />
+          : !q.data?.length ? <EmptyState message="No chapters returned for this novel." />
+          : q.data.map((item) => {
+              const isResume = resumeChapter === item.number;
+              return (
+                <Pressable key={item.id}
+                  onPress={() => navigation.navigate('Reader', { novel, chapterNumber: item.number })}
+                  style={[styles.chapterRow, {
+                    backgroundColor: colors.card,
+                    borderColor: isResume ? GOLD : colors.border,
+                    borderWidth: isResume ? 1.5 : 1,
+                  }]}>
+                  <View style={[styles.chapterNum, { borderColor: GOLD }]}>
+                    <Text style={{ color: GOLD, fontFamily: SERIF, fontWeight: '700', fontSize: 13 }}>{item.number}</Text>
+                  </View>
+                  <Text numberOfLines={2} style={{ color: colors.text, fontFamily: SERIF, fontSize: 15, flex: 1, lineHeight: 20 }}>
+                    {item.title || `Chapter ${item.number}`}
+                  </Text>
+                  {isResume ? <Text style={{ color: GOLD, fontSize: 10, fontWeight: '800' }}>READING</Text> : null}
+                  <Ionicons name="chevron-forward" size={17} color={colors.muted} />
+                </Pressable>
+              );
+            })}
+        <View style={{ height: 20 }} />
+      </ScrollView>
     </View>
   );
 }
@@ -89,36 +168,89 @@ export function ReaderScreen({ route, navigation }: any) {
     store.saveReading({ novelId: novel.id, title: novel.title, cover: novel.cover, chapterNumber, updatedAt: Date.now() });
   }, [chapterNumber]);
   const dark = readerDark ?? isDark;
-  const bg = dark ? '#0B0F19' : '#FDFBF6'; const fg = dark ? '#E8EEF7' : '#1C2433';
+  const bg = dark ? '#0B0F19' : '#FDF8EC'; const fg = dark ? '#EDE6D6' : '#2A2118';
+  const muted = dark ? '#9AA7B8' : '#8A7A5F';
   const changeFont = (n: number) => { const v = Math.min(26, Math.max(13, n)); setFont(v); store.setReaderFont(v); };
+  const paragraphs = (content.data ?? '').split(/\n\s*\n|\n/).map((s) => s.trim()).filter(Boolean);
+  const first = paragraphs[0] ?? '';
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingTop: 52, paddingBottom: 10 }}>
-        <Pressable onPress={() => navigation.goBack()}><Ionicons name="arrow-back" size={24} color={fg} /></Pressable>
-        <Text numberOfLines={1} style={{ color: fg, fontWeight: '800', flex: 1 }}>{novel.title} • Ch. {chapterNumber}</Text>
-        <Pressable onPress={() => changeFont(font - 1)}><Text style={{ color: fg, fontWeight: '800' }}>A−</Text></Pressable>
-        <Pressable onPress={() => changeFont(font + 1)}><Text style={{ color: fg, fontWeight: '800', fontSize: 17 }}>A+</Text></Pressable>
-        <Pressable onPress={() => setReaderDark(!dark)}><Ionicons name={dark ? 'sunny-outline' : 'moon-outline'} size={22} color={fg} /></Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingTop: 52, paddingBottom: 8 }}>
+        <Pressable onPress={() => navigation.goBack()} hitSlop={8}><Ionicons name="arrow-back" size={24} color={fg} /></Pressable>
+        <Text numberOfLines={1} style={{ color: fg, fontFamily: SERIF, fontWeight: '700', flex: 1 }}>{novel.title}</Text>
+        <Pressable hitSlop={8} onPress={() => changeFont(font - 1)}><Text style={{ color: fg, fontFamily: SERIF, fontWeight: '700' }}>A−</Text></Pressable>
+        <Pressable hitSlop={8} onPress={() => changeFont(font + 1)}><Text style={{ color: fg, fontFamily: SERIF, fontWeight: '700', fontSize: 18 }}>A+</Text></Pressable>
+        <Pressable hitSlop={8} onPress={() => setReaderDark(!dark)}>
+          <Ionicons name={dark ? 'sunny-outline' : 'moon-outline'} size={22} color={fg} />
+        </Pressable>
       </View>
       {chapters.isLoading || content.isLoading ? <Loading label="Loading chapter…" />
         : !chapter ? <EmptyState message="This chapter was not found." />
         : content.isError ? <ErrorState message="Could not load this chapter." onRetry={() => content.refetch()} />
-        : <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-            <Text style={{ color: fg, fontSize: font, lineHeight: font * 1.65 }}>{content.data}</Text>
-          </ScrollView>}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
+        : (
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 10, paddingBottom: 44 }}>
+            <Text style={{ color: GOLD, fontFamily: SERIF, letterSpacing: 3, fontSize: 11, fontWeight: '700', textAlign: 'center' }}>
+              CHAPTER {chapterNumber}
+            </Text>
+            {chapter.title ? (
+              <Text style={{ color: fg, fontFamily: SERIF, fontSize: 22, fontWeight: '700', textAlign: 'center', lineHeight: 29, marginTop: 8 }}>
+                {chapter.title}
+              </Text>
+            ) : null}
+            <View style={{ paddingHorizontal: 40 }}><Ornament /></View>
+            {first ? (
+              <Text style={{ color: fg, fontFamily: SERIF, fontSize: font, lineHeight: font * 1.75, marginTop: 8 }}>
+                <Text style={{ color: GOLD, fontSize: font * 2.1, fontWeight: '700' }}>{first.charAt(0)}</Text>
+                {first.slice(1)}
+              </Text>
+            ) : null}
+            {paragraphs.slice(1).map((para, i) => (
+              <Text key={i} style={{ color: fg, fontFamily: SERIF, fontSize: font, lineHeight: font * 1.75, marginTop: font * 0.9, textAlign: 'justify' }}>
+                {para}
+              </Text>
+            ))}
+            <View style={{ paddingHorizontal: 40, marginTop: 26 }}><Ornament /></View>
+            <Text style={{ color: muted, fontFamily: SERIF, fontStyle: 'italic', textAlign: 'center', fontSize: 12 }}>
+              End of Chapter {chapterNumber}
+            </Text>
+          </ScrollView>
+        )}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, gap: 12 }}>
         <Pressable disabled={chapterNumber <= 1}
           onPress={() => navigation.replace('Reader', { novel, chapterNumber: chapterNumber - 1 })}
-          style={{ opacity: chapterNumber <= 1 ? 0.35 : 1, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, backgroundColor: colors.accent }}>
-          <Text style={{ color: '#fff', fontWeight: '800' }}>← Previous</Text></Pressable>
+          style={{ opacity: chapterNumber <= 1 ? 0.35 : 1, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22,
+            borderWidth: 1, borderColor: GOLD }}>
+          <Text style={{ color: fg, fontFamily: SERIF, fontWeight: '700' }}>← Previous</Text></Pressable>
         <Pressable disabled={chapterNumber >= (chapters.data?.length ?? 0)}
           onPress={() => navigation.replace('Reader', { novel, chapterNumber: chapterNumber + 1 })}
-          style={{ opacity: chapterNumber >= (chapters.data?.length ?? 0) ? 0.35 : 1, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, backgroundColor: colors.accent }}>
-          <Text style={{ color: '#fff', fontWeight: '800' }}>Next →</Text></Pressable>
+          style={{ opacity: chapterNumber >= (chapters.data?.length ?? 0) ? 0.35 : 1, paddingHorizontal: 18, paddingVertical: 11,
+            borderRadius: 22, backgroundColor: colors.accent }}>
+          <Text style={{ color: '#fff', fontFamily: SERIF, fontWeight: '700' }}>Next Chapter →</Text></Pressable>
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  bookCard: {
+    borderRadius: 16, borderWidth: 1, padding: 10, marginBottom: 16,
+    shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3,
+  },
+  coverFrame: { borderWidth: 1.5, borderRadius: 10, padding: 3 },
+  heroFrame: {
+    borderWidth: 1.5, borderRadius: 12, padding: 6,
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 5,
+  },
+  backBtn: { paddingHorizontal: 16, paddingTop: 52, paddingBottom: 4, alignSelf: 'flex-start' },
+  chapterRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    marginHorizontal: 16, padding: 12, borderRadius: 14, marginBottom: 9,
+  },
+  chapterNum: {
+    width: 38, height: 38, borderRadius: 19, borderWidth: 1.5,
+    alignItems: 'center', justifyContent: 'center',
+  },
+});
 
 export function NewsScreen({ navigation }: any) {
   const { colors } = useTheme();

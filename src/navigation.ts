@@ -1,7 +1,8 @@
-import type { Title, Novel, NewsItem, LiveChannel, SportsMatch, SportsClip } from './types';
+import type { Title, Novel, NewsItem, LiveChannel, SportsMatch, SportsClip, CastMember } from './types';
 export type RootStackParamList = {
   Tabs: undefined;
   Details: { id: string; title?: string };
+  CastProfile: { member: CastMember; fromTitleId?: string; fromTitle?: string };
   Player: {
     id?: string; detailPath?: string; title: string; cover?: string; isSeries?: boolean;
     season?: number; episode?: number; maxEpisode?: number;
