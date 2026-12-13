@@ -1,0 +1,1 @@
+{"expo":{"android":{"adaptiveIcon":{"backgroundColor":"#0B0F19"},"package":"com.max.maxmovies","permissions":["INTERNET","ACCESS_NETWORK_STATE"]},"extra":{"developer":"Max"},"name":"MaxMovies","orientation":"portrait","plugins":["expo-video"],"scheme":"maxmovies","slug":"maxmovies-android","splash":{"backgroundColor":"#0B0F19"},"userInterfaceStyle":"dark","version":"1.0.0"}}
