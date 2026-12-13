@@ -100,4 +100,12 @@ That commit triggers the first APK build.
 - All 15 procedures probed live with chained real IDs (see API_SHAPES.md).
 - `npm install` clean (907+ packages), `npx tsc --noEmit` passes, `npx expo config` resolves,
   `npx expo export --platform android` bundles successfully (2.78 MB Hermes bundle).
-- Not yet verified: on-device playback/downloads, GitHub Actions APK build (needs manual workflow step).
+- First Actions APK build failed in Gradle: `@expo/vector-icons` declares `expo-font: "*"`
+  as a peer dependency, so with no lockfile npm installed expo-font 58 (latest) against
+  Expo SDK 52 / expo-modules-core 2.2.3, and its `expo-module-gradle-plugin` could not be
+  found. Fixed by pinning every dependency to exact SDK 52 versions, adding `expo-font`
+  13.0.4 and `expo-system-ui` 4.0.9 as direct dependencies, bumping react-native to
+  0.76.9, and committing `package-lock.json`. Re-verified clean: `npm install`,
+  `npx expo install --check` (up to date), `npx tsc --noEmit`, `expo prebuild` with no
+  version warnings.
+- Not yet verified: on-device playback/downloads, GitHub Actions APK build after the pin fix.
