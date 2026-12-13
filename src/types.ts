@@ -39,7 +39,7 @@ export interface ProgressEntry {
 }
 export interface DownloadRecord {
   key: string; id: string; title: string; cover: string; season: number; episode: number;
-  label: string; fileUri: string; sizeBytes: number; status: 'downloading'|'paused'|'completed'|'failed';
+  label: string; fileUri: string; detailPath?: string; sizeBytes: number; status: 'downloading'|'paused'|'completed'|'failed';
   progress: number; createdAt: number;
 }
 export interface ReadingProgress { novelId: string; title: string; cover: string; chapterNumber: number; updatedAt: number }

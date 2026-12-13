@@ -120,3 +120,18 @@ That commit triggers the first APK build.
   Android minSdkVersion is explicitly 24 (Android 7.0) via expo-build-properties
   0.13.3; verified in generated `android/gradle.properties`
   (`android.minSdkVersion=24`) after prebuild. PiP needs API 26+, so it stays off.
+- Cinemax doc audit (2026-12-14, developer endpoint doc): subtitles now fetch
+  through `/api/media-proxy?url=...` for hakunaymatata hosts on all platforms
+  (direct fallback if proxy fails / returns non-SRT); native streams and
+  downloads stay direct from the provider CDN (proxy is web-only for streams),
+  sharing one header strategy in `src/api/media.ts`. Downloads send the same
+  headers, validate HTTP status + file size before marking completed (a
+  429/403 HTML error page is deleted, not registered as a movie), guard
+  against duplicate downloads, and resume-after-restart re-resolves a fresh
+  playback URL instead of reusing a stale signed one. Probe from datacenter
+  IP: subtitle direct 200, subtitle via proxy 200; stream range GET 429 with
+  no/browser/ExoPlayer headers alike, 403 via proxy — likely IP rate-limiting,
+  on-device behaviour is the real test. Not implemented: provider direct
+  fallback (doc Part 4 truncated — missing full provider auth/header/signing
+  details), auth login (app is no-login per spec), Cinemax GitHub update
+  manifest (that is the Cinemax app's, not MaxMovies').

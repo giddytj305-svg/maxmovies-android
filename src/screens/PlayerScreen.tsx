@@ -6,7 +6,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
-import { API_BASE_URL } from '../config';
+import { fetchSubtitleText, mediaHeaders } from '../api/media';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
 import { store } from '../storage/store';
@@ -32,19 +32,12 @@ function isPlayableUrl(url: unknown): url is string {
   return typeof url === 'string' && /^(https?|file|content):\/\//i.test(url.trim());
 }
 
-// Cinemax stream hosts reject some default player user-agents; a browser-like
-// UA + referer is sent only for those hosts so Live TV / sports HLS is untouched.
+// Native streams are fetched directly from the provider CDN (media-proxy is
+// web-only for streams, per Cinemax doc); headers only for hakunaymatata
+// hosts so Live TV / sports HLS is untouched. See src/api/media.ts.
 function sourceFor(url: string) {
-  if (/hakunaymatata\.com/i.test(url)) {
-    return {
-      uri: url,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36',
-        Referer: `${API_BASE_URL}/`,
-      },
-    };
-  }
-  return { uri: url };
+  const headers = mediaHeaders(url);
+  return headers ? { uri: url, headers } : { uri: url };
 }
 
 class PlayerErrorBoundary extends React.Component<
@@ -149,7 +142,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   useEffect(() => {
     if (!subtitle) { setCues([]); return; }
     let live = true;
-    fetch(subtitle.url).then((r) => r.text()).then((t) => { if (live) setCues(parseSrt(t)); })
+    fetchSubtitleText(subtitle.url).then((t) => { if (live) setCues(parseSrt(t)); })
       .catch(() => { if (live) setCues([]); });
     return () => { live = false; };
   }, [subtitle]);

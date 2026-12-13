@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system';
 import { playbackService } from '../api/playbackService';
+import { mediaHeaders } from '../api/media';
 import { store } from './store';
 import type { DownloadRecord, TitleDetail } from '../types';
 
@@ -22,18 +23,21 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
     .sort((a, b) => (b.resolution || 0) - (a.resolution || 0))[0];
   if (!direct) return 'Download unavailable for this source.';
   const key = `${detail.id}-${season}-${episode}`;
+  const existing = (await store.getDownloads()).find((d) => d.key === key);
+  if (existing?.status === 'completed') return 'Already downloaded. See Downloads.';
+  if (existing?.status === 'downloading' && active.has(key)) return 'Download already in progress. See Downloads.';
   const dir = `${FileSystem.documentDirectory}downloads/`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
   const fileUri = `${dir}${key}.mp4`;
   const record: DownloadRecord = {
     key, id: detail.id, title: detail.title, cover: detail.cover, season, episode,
-    label: direct.label || direct.format, fileUri, sizeBytes: direct.size || 0,
+    label: direct.label || direct.format, fileUri, detailPath: detail.detailPath, sizeBytes: direct.size || 0,
     status: 'downloading', progress: 0, createdAt: Date.now(),
   };
   const list = await store.getDownloads();
   await store.setDownloads([record, ...list.filter((d) => d.key !== key)]);
   emit();
-  const task = FileSystem.createDownloadResumable(direct.url, fileUri, {}, (p) => {
+  const task = FileSystem.createDownloadResumable(direct.url, fileUri, { headers: mediaHeaders(direct.url) }, (p) => {
     const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
     update(key, { progress, sizeBytes: p.totalBytesExpectedToWrite || direct.size || 0 });
   });
@@ -42,8 +46,18 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
     .then(async (res) => {
       active.delete(key);
       if (res?.uri) {
+        // Provider can answer 429/403 with an HTML error page; never register
+        // that as a completed movie. Require success status + plausible size.
         const info = await FileSystem.getInfoAsync(res.uri);
-        await update(key, { status: 'completed', progress: 1, fileUri: res.uri, sizeBytes: info.exists ? (info as any).size ?? record.sizeBytes : record.sizeBytes });
+        const size = info.exists ? ((info as any).size ?? 0) : 0;
+        const statusOk = !res.status || res.status === 200 || res.status === 206;
+        const sizeOk = size > 1024 * 1024 && (!direct.size || size > direct.size * 0.5);
+        if (statusOk && sizeOk) {
+          await update(key, { status: 'completed', progress: 1, fileUri: res.uri, sizeBytes: size });
+        } else {
+          await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
+          await update(key, { status: 'failed', progress: 0 });
+        }
       } else await update(key, { status: 'failed' });
     })
     .catch(async () => { active.delete(key); await update(key, { status: 'failed' }); });
@@ -52,7 +66,17 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
 export async function pauseDownload(key: string) { await active.get(key)?.pauseAsync().catch(() => {}); await update(key, { status: 'paused' }); }
 export async function resumeDownload(key: string) {
   const task = active.get(key);
-  if (!task) { await update(key, { status: 'failed' }); return; }
+  if (!task) {
+    // App was restarted: the resumable task is gone and the old signed URL
+    // may be stale, so re-resolve fresh playback and restart the download.
+    const rec = (await store.getDownloads()).find((d) => d.key === key);
+    if (!rec?.detailPath) { await update(key, { status: 'failed' }); return; }
+    await startDownload(
+      { id: rec.id, title: rec.title, cover: rec.cover, detailPath: rec.detailPath } as TitleDetail,
+      rec.season, rec.episode,
+    ).catch(() => update(key, { status: 'failed' }));
+    return;
+  }
   await update(key, { status: 'downloading' });
   task.resumeAsync().then(() => update(key, { status: 'completed', progress: 1 })).catch(() => update(key, { status: 'failed' }));
 }
