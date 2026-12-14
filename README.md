@@ -178,3 +178,23 @@ without a second load; error screen shows HTTP status/host/quality
 diagnostics. If 429 persists on-device, next lever is phone-direct
 provider playback resolution (signed URL issued to the phone IP) using the
 doc's playback host list — needs full Part 4 provider details.
+
+## Phone-direct playback fallback (429 persisted, 2026-12-14)
+Max still got HTTP 429 on Wi-Fi after the header fix, so playback now falls
+back to phone-direct provider resolution (`src/api/movieboxDirect.ts`):
+server playback first; on stream 429 (after 4s backoff, status text
+"Trying direct connection…") or no server streams, the phone resolves
+playback itself so the signed URL is issued to the phone IP. Downloads use
+the same fallback when the server file fails 429/403 or no MP4 is returned.
+Provider shapes probed live: POST h5-api.aoneroom.com
+/wefeed-h5api-bff/subject/search-suggest {keyword} with Origin/Referer host
+headers returns Bearer token in `x-user` header; GET subject/play and
+subject/download ?subjectId&se&ep&detailPath return {code:0,data:{streams,
+downloads,hls,dash,captions,...}}. Hosts tried in reference order
+(123movienow.cc, moviebox.ph, movie-box.co, moviebox.net, filmboom.top),
+last-good first (persisted), play+download in parallel, 6s timeouts,
+season/episode 0/0 fallback, streams merged/deduped/sorted ascending,
+|header suffix parsed via media.ts. Caveat: from the datacenter probe IP,
+allowed hosts returned empty streams (hasResource:false; 123movienow.cc and
+filmboom.top 403 "invalid region"), so stream item fields are mapped
+defensively by alias and only real URLs are accepted. Phone retest decides.

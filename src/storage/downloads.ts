@@ -1,8 +1,9 @@
 import * as FileSystem from 'expo-file-system';
 import { playbackService } from '../api/playbackService';
+import { directPlayback } from '../api/movieboxDirect';
 import { parseMediaUrl } from '../api/media';
 import { store } from './store';
-import type { DownloadRecord, TitleDetail } from '../types';
+import type { DownloadRecord, StreamSource, TitleDetail } from '../types';
 
 // Direct-file downloads only. HLS/other formats -> "Download unavailable for this source."
 const active = new Map<string, FileSystem.DownloadResumable>();
@@ -16,11 +17,19 @@ async function update(key: string, patch: Partial<DownloadRecord>) {
   emit();
 }
 
+const pickMp4 = <T extends { format: string; url: string; resolution: number }>(streams: T[]): T | undefined =>
+  streams.filter((s) => /mp4/i.test(s.format) || /\.mp4(\?|$)/i.test(s.url))
+    .sort((a, b) => (b.resolution || 0) - (a.resolution || 0))[0];
+
 export async function startDownload(detail: TitleDetail, season = 0, episode = 0): Promise<string> {
   const playback = await playbackService.playback(detail.id, detail.detailPath, season, episode);
-  const direct = playback.streams
-    .filter((s) => /mp4/i.test(s.format) || /\.mp4(\?|$)/i.test(s.url))
-    .sort((a, b) => (b.resolution || 0) - (a.resolution || 0))[0];
+  let direct = pickMp4(playback.streams);
+  if (!direct) {
+    // Server returned no downloadable file: resolve phone-direct (signed
+    // URL issued to the phone IP, avoids server-IP 429s).
+    const fallback = await directPlayback(detail.id, detail.detailPath, season, episode).catch(() => null);
+    if (fallback) direct = pickMp4(fallback.streams);
+  }
   if (!direct) return 'Download unavailable for this source.';
   const key = `${detail.id}-${season}-${episode}`;
   const existing = (await store.getDownloads()).find((d) => d.key === key);
@@ -37,31 +46,46 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
   const list = await store.getDownloads();
   await store.setDownloads([record, ...list.filter((d) => d.key !== key)]);
   emit();
-  const parsed = parseMediaUrl(direct.url); // same |header suffix headers as playback
-  const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: parsed.headers }, (p) => {
-    const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
-    update(key, { progress, sizeBytes: p.totalBytesExpectedToWrite || direct.size || 0 });
-  });
-  active.set(key, task);
-  task.downloadAsync()
-    .then(async (res) => {
-      active.delete(key);
-      if (res?.uri) {
-        // Provider can answer 429/403 with an HTML error page; never register
-        // that as a completed movie. Require success status + plausible size.
-        const info = await FileSystem.getInfoAsync(res.uri);
-        const size = info.exists ? ((info as any).size ?? 0) : 0;
-        const statusOk = !res.status || res.status === 200 || res.status === 206;
-        const sizeOk = size > 1024 * 1024 && (!direct.size || size > direct.size * 0.5);
-        if (statusOk && sizeOk) {
-          await update(key, { status: 'completed', progress: 1, fileUri: res.uri, sizeBytes: size });
-        } else {
-          await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
-          await update(key, { status: 'failed', progress: 0 });
-        }
-      } else await update(key, { status: 'failed' });
-    })
-    .catch(async () => { active.delete(key); await update(key, { status: 'failed' }); });
+  const attempt = (stream: StreamSource, allowDirectRetry: boolean) => {
+    const parsed = parseMediaUrl(stream.url); // same |header suffix headers as playback
+    const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: parsed.headers }, (p) => {
+      const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
+      update(key, { progress, sizeBytes: p.totalBytesExpectedToWrite || stream.size || 0 });
+    });
+    active.set(key, task);
+    const retryDirect = async (): Promise<boolean> => {
+      if (!allowDirectRetry) return false;
+      const fallback = await directPlayback(detail.id, detail.detailPath, season, episode).catch(() => null);
+      const alt = fallback ? pickMp4(fallback.streams) : undefined;
+      if (!alt || alt.url === stream.url) return false;
+      await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+      await update(key, { status: 'downloading', progress: 0, label: alt.label || alt.format, sizeBytes: alt.size || 0 });
+      attempt(alt, false);
+      return true;
+    };
+    task.downloadAsync()
+      .then(async (res) => {
+        active.delete(key);
+        if (res?.uri) {
+          // Provider can answer 429/403 with an HTML error page; never register
+          // that as a completed movie. Require success status + plausible size.
+          const info = await FileSystem.getInfoAsync(res.uri);
+          const size = info.exists ? ((info as any).size ?? 0) : 0;
+          const statusOk = !res.status || res.status === 200 || res.status === 206;
+          const sizeOk = size > 1024 * 1024 && (!stream.size || size > stream.size * 0.5);
+          if (statusOk && sizeOk) {
+            await update(key, { status: 'completed', progress: 1, fileUri: res.uri, sizeBytes: size });
+          } else if ((res.status === 429 || res.status === 403 || !statusOk) && await retryDirect()) {
+            return;
+          } else {
+            await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
+            await update(key, { status: 'failed', progress: 0 });
+          }
+        } else if (!(await retryDirect())) await update(key, { status: 'failed' });
+      })
+      .catch(async () => { active.delete(key); if (!(await retryDirect())) await update(key, { status: 'failed' }); });
+  };
+  attempt(direct, true);
   return 'Download started. See Downloads.';
 }
 export async function pauseDownload(key: string) { await active.get(key)?.pauseAsync().catch(() => {}); await update(key, { status: 'paused' }); }

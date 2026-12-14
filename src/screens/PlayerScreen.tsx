@@ -6,6 +6,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
+import { directPlayback } from '../api/movieboxDirect';
 import { fetchSubtitleText, parseMediaUrl } from '../api/media';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
@@ -101,6 +102,9 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [buffered, setBuffered] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [direct, setDirect] = useState<{ streams: StreamSource[]; subtitles: SubtitleTrack[] } | null>(null);
+  const [statusText, setStatusText] = useState<string | null>(null);
+  const directTriedRef = useRef(false);
   const [boundaryKey, setBoundaryKey] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
@@ -131,9 +135,9 @@ export default function PlayerScreen({ route, navigation }: any) {
     let list: StreamSource[] = [];
     if (p.localUri) list = [{ id: 'local', url: p.localUri, label: 'Offline', format: 'MP4', resolution: 0, size: 0 }];
     else if (p.directUrl) list = [{ id: 'direct', url: p.directUrl, label: 'Stream', format: String(p.directUrl).includes('.m3u8') ? 'HLS' : 'MP4', resolution: 0, size: 0 }];
-    else list = [...(playback.data?.streams ?? [])].sort((a, b) => Math.abs((a.resolution || 0) - 720) - Math.abs((b.resolution || 0) - 720));
+    else list = [...(direct?.streams ?? playback.data?.streams ?? [])].sort((a, b) => Math.abs((a.resolution || 0) - 720) - Math.abs((b.resolution || 0) - 720));
     return list.filter((s) => isPlayableUrl(s?.url));
-  }, [playback.data, p.directUrl, p.localUri]);
+  }, [playback.data, direct, p.directUrl, p.localUri]);
 
   const streamsRef = useRef(streams);
   streamsRef.current = streams;
@@ -150,6 +154,31 @@ export default function PlayerScreen({ route, navigation }: any) {
   });
 
   const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 429 fallback: resolve playback phone-direct so the signed URL is issued
+  // to the phone IP instead of the Cinemax server IP (see movieboxDirect.ts).
+  const tryDirect = useCallback(async (message?: string, diag = ''): Promise<boolean> => {
+    if (directTriedRef.current || !p.id || !p.detailPath || p.directUrl || p.localUri) return false;
+    directTriedRef.current = true;
+    setStatusText('Trying direct connection…');
+    try {
+      const result = await directPlayback(p.id, p.detailPath, season, episode);
+      if (result?.streams.length) {
+        triedRef.current.clear();
+        loadedUrlRef.current = null;
+        setFailed(null);
+        setSourceIdx(0);
+        setDirect(result);
+        setStatusText(null);
+        return true;
+      }
+    } catch { /* fall through to error */ }
+    setStatusText(null);
+    setFailed(
+      'The stream server is rate-limiting requests (HTTP 429), and a direct connection could not resolve a playable source either. Wait a minute, then tap Retry.' + diag,
+    );
+    return false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id, p.detailPath, season, episode]);
   const advanceOrFail = useCallback((message?: string) => {
     const list = streamsRef.current;
     const currentStream = list[sourceIdxRef.current];
@@ -163,6 +192,10 @@ export default function PlayerScreen({ route, navigation }: any) {
     if (next >= 0 && triedRef.current.size < 4) {
       if (failTimer.current) clearTimeout(failTimer.current);
       failTimer.current = setTimeout(() => setSourceIdx(next), status === '429' ? 4000 : 1500);
+    } else if (status === '429' && !directTriedRef.current) {
+      if (failTimer.current) clearTimeout(failTimer.current);
+      failTimer.current = setTimeout(() => { void tryDirect(message, diag); }, 4000);
+      setStatusText('Stream server busy (429). Trying direct connection…');
     } else {
       setFailed(
         (status === '429'
@@ -170,7 +203,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           : message || 'This source could not be played. It may have expired or the server rejected the request.') + diag,
       );
     }
-  }, []);
+  }, [tryDirect]);
 
   // Load / switch source on the single player instance.
   useEffect(() => {
@@ -326,16 +359,24 @@ export default function PlayerScreen({ route, navigation }: any) {
   const displaySec = scrubSec ?? now;
   const progressRatio = duration ? Math.max(0, Math.min(1, displaySec / duration)) : 0;
   const bufferedRatio = duration ? Math.max(0, Math.min(1, buffered / duration)) : 0;
-  const subtitles = playback.data?.subtitles ?? [];
+  const subtitles = direct?.subtitles.length ? direct.subtitles : (playback.data?.subtitles ?? []);
+  useEffect(() => {
+    if (!playback.isLoading && !playback.isError && playback.data && !playback.data.streams?.length && !direct) {
+      void tryDirect();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playback.isLoading, playback.data]);
 
   if (playback.isLoading) return <View style={{ flex: 1, backgroundColor: '#000' }}><Loading label="Resolving stream…" /></View>;
   if (playback.isError) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <ErrorState message="Could not resolve playback for this title." onRetry={() => playback.refetch()} /></View>;
   if (!streams.length) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
-    <ErrorState message="No playable source was returned for this title." onRetry={() => playback.refetch()} /></View>;
+    {statusText ? <Loading label={statusText} /> :
+    <ErrorState message="No playable source was returned for this title." onRetry={() => { directTriedRef.current = false; playback.refetch(); }} />}</View>;
   if (failed) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <ErrorState message={failed} onRetry={() => {
       setFailed(null); triedRef.current.clear(); loadedUrlRef.current = null;
+      directTriedRef.current = false; setDirect(null);
       setSourceIdx(0); setBoundaryKey((k) => k + 1); playback.refetch();
     }} /></View>;
 
@@ -363,6 +404,11 @@ export default function PlayerScreen({ route, navigation }: any) {
           if (controlsVisible) setControlsVisible(false); else showControls();
         }} />
 
+      {statusText ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, top: '46%', alignItems: 'center' }}>
+          <Text style={{ color: '#fff', backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, fontWeight: '700', textAlign: 'center' }}>{statusText}</Text>
+        </View>
+      ) : null}
       {cue ? (
         <View pointerEvents="none" style={[styles.cueWrap, { bottom: controlsVisible && !locked ? 118 : 36 }]}>
           <Text style={styles.cue}>{cue.text}</Text>
