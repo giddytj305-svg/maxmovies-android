@@ -1,7 +1,8 @@
 import * as FileSystem from 'expo-file-system';
 import { playbackService } from '../api/playbackService';
 import { directPlayback } from '../api/movieboxDirect';
-import { mergedStreamHeaders, parseMediaUrl } from '../api/media';
+import { isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
+import { applyCdnWinner, probeCdn } from '../api/cdnProbe';
 import { store } from './store';
 import type { DownloadRecord, StreamSource, TitleDetail } from '../types';
 
@@ -46,7 +47,18 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
   const list = await store.getDownloads();
   await store.setDownloads([record, ...list.filter((d) => d.key !== key)]);
   emit();
-  const attempt = (stream: StreamSource, allowDirectRetry: boolean) => {
+  const attempt = async (rawStream: StreamSource, allowDirectRetry: boolean) => {
+    // CDN probe: use the header profile the CDN accepts from this phone
+    // (cached winner costs one 1 KB confirmation request). Downloads
+    // then send exactly the identity playback proved works.
+    let stream = rawStream;
+    if (isHakunayUrl(stream.url)) {
+      const originHost = (() => {
+        try { return new URL(stream.headers?.Origin || '').hostname; } catch { return 'moviebox.ph'; }
+      })();
+      const outcome = await probeCdn(stream, detail.detailPath, originHost || 'moviebox.ph').catch(() => null);
+      if (outcome?.winner) stream = applyCdnWinner(stream, outcome.winner);
+    }
     const parsed = parseMediaUrl(stream.url); // same |header suffix headers as playback
     const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: mergedStreamHeaders(stream) }, (p) => {
       const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;

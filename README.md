@@ -266,3 +266,21 @@ sent, e.g. hdr[User-Agent,Origin,Referer]. If phone still 429s with those
 headers, CDN rejection is IP/account-level and needs developer guidance.
 
 <!-- rebuild trigger: Maven Central 429 transient failure on run 11 -->
+
+## Self-solving CDN probe (2026-12-14)
+Developer Part 4 (exact CDN header set) is truncated and the developer is
+unreachable, so the app now discovers the accepted identity itself.
+`src/api/cdnProbe.ts`: before loading a hakunaymatata stream, the player
+tests header profiles sequentially with 1 KB Range GETs (no headers;
+desktop UA+Origin+detail Referer; mobile UA+detail Referer; ExoPlayer
+UA; detail Referer only; root Referer+desktop UA; Origin only;
+Accept */*+desktop UA; Cookie only), stopping at the first 200/206.
+If all fail it tries http:// and the media-proxy URL, one probe each.
+Max ~11 tiny requests, only when no cached winner exists or the cached
+winner fails; the winner is cached in AsyncStorage
+(`maxmovies:cdnProfile`) and applied to all streams in player and
+downloads. Diagnostics list every probe attempt (profile, URL form,
+HTTP status) and flag the fetch-vs-ExoPlayer difference if the probe
+succeeds via fetch but ExoPlayer still gets 429. If every profile is
+rejected, the cache is cleared and playback proceeds with the previous
+identity headers so failover/diagnostics still run.

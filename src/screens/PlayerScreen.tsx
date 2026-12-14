@@ -7,7 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
 import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
-import { fetchSubtitleText, mergedStreamHeaders, parseMediaUrl } from '../api/media';
+import { fetchSubtitleText, isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
+import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdn, type CdnProbeOutcome } from '../api/cdnProbe';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
 import { store } from '../storage/store';
@@ -127,6 +128,9 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [failed, setFailed] = useState<string | null>(null);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<string[]>([]);
+  const [probe, setProbe] = useState<CdnProbeOutcome | null>(null);
+  const [probeDone, setProbeDone] = useState(false);
+  const probeKeyRef = useRef<string | null>(null);
   const [boundaryKey, setBoundaryKey] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
@@ -186,11 +190,39 @@ export default function PlayerScreen({ route, navigation }: any) {
     return list.filter((s) => isPlayableUrl(s?.url));
   }, [playback.data, direct, p.directUrl, p.localUri]);
 
-  const streamsRef = useRef(streams);
-  streamsRef.current = streams;
+  // CDN probe winner (header profile + URL form the CDN accepted from
+  // this phone) applied to every hakunaymatata stream, direct and server.
+  const effectiveStreams = useMemo(
+    () => streams.map((st) => applyCdnWinner(st, probe?.winner ?? null)),
+    [streams, probe]);
+  const streamsRef = useRef(effectiveStreams);
+  streamsRef.current = effectiveStreams;
   const sourceIdxRef = useRef(sourceIdx);
   sourceIdxRef.current = sourceIdx;
-  const current = streams[Math.min(sourceIdx, Math.max(0, streams.length - 1))];
+  const current = effectiveStreams[Math.min(sourceIdx, Math.max(0, effectiveStreams.length - 1))];
+
+  // Self-solving CDN probe: before loading any hakunaymatata stream,
+  // test which header profile the CDN accepts from this phone (tiny
+  // sequential Range requests, winner cached). Runs once per title;
+  // local/directUrl playback is not probed.
+  const probeTarget = needsResolve ? streams.find((st) => isHakunayUrl(st.url)) : undefined;
+  useEffect(() => {
+    if (!needsResolve || !resolutionReady) return;
+    if (!probeTarget) { setProbeDone(true); return; }
+    const key = `${p.id}-${season}-${episode}`;
+    if (probeKeyRef.current === key) return;
+    probeKeyRef.current = key;
+    let live = true;
+    setStatusText('Testing stream connection…');
+    const originHost = (() => {
+      try { return new URL(probeTarget.headers?.Origin || '').hostname; } catch { return 'moviebox.ph'; }
+    })();
+    probeCdn(probeTarget, p.detailPath, originHost || 'moviebox.ph')
+      .then((outcome) => { if (live) { setProbe(outcome); setProbeDone(true); setStatusText(null); } })
+      .catch(() => { if (live) { setProbeDone(true); setStatusText(null); } });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsResolve, resolutionReady, probeTarget?.url]);
 
   // Create the player ONCE with no source. Passing a changing source to
   // useVideoPlayer releases/recreates the native player on every change
@@ -209,11 +241,15 @@ export default function PlayerScreen({ route, navigation }: any) {
       `Title: ${p.title ?? ''} S${season}E${episode}`,
       `Direct streams: ${direct?.streams.length ?? 0} | Server streams: ${playback.data?.streams.length ?? 0}`,
       hosts ? `Direct hosts:\n${hosts}` : 'Direct hosts: not resolved',
+      formatProbeAttempts(probe),
+      probe?.winner && attempts.some((a) => a.includes('HTTP 429'))
+        ? 'Note: CDN probe succeeded via fetch but ExoPlayer still got HTTP 429 — fetch-vs-ExoPlayer header/transport difference.'
+        : '',
       attempts.length ? `Attempts:\n${attempts.join('\n')}` : 'Attempts: none',
       finalLine ?? '',
     ].filter(Boolean).join('\n');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directQuery.data, direct, playback.data, attempts, season, episode]);
+  }, [directQuery.data, direct, playback.data, attempts, probe, season, episode]);
 
   const advanceOrFail = useCallback((error: any) => {
     const list = streamsRef.current;
@@ -236,6 +272,9 @@ export default function PlayerScreen({ route, navigation }: any) {
         status === '429' || isHttpRejection(error) ? 4000 : 1500);
     } else {
       setStatusText(null);
+      // Every source rejected: forget the cached CDN profile so the
+      // next attempt runs the full probe sweep again.
+      clearCachedCdnProfile().catch(() => {});
       setFailed(status === '429' || isHttpRejection(error)
         ? 'The stream server rejected the request (rate-limit / HTTP error) on every source, direct and server. Wait a minute, then tap Retry — repeated tapping makes it worse.'
         : raw || 'This source could not be played. It may have expired or the server rejected the request.');
@@ -245,7 +284,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   // Load / switch source on the single player instance.
   useEffect(() => {
     const url = current?.url;
-    if (!resolutionReady || !current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
+    if (!resolutionReady || (needsResolve && !probeDone) || !current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
     loadedUrlRef.current = url;
     triedRef.current.add(url);
     resumed.current = false;
@@ -258,7 +297,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     try { player.playbackRate = speed; } catch { /* ignore */ }
     try { player.play(); } catch { /* statusChange will surface real errors */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.url, resolutionReady]);
+  }, [current?.url, resolutionReady, probeDone]);
 
   useEffect(() => {
     ScreenOrientation.unlockAsync().catch(() => {});
@@ -399,11 +438,14 @@ export default function PlayerScreen({ route, navigation }: any) {
   const subtitles = direct?.subtitles.length ? direct.subtitles : (playback.data?.subtitles ?? []);
   const retryAll = () => {
     setFailed(null); setAttempts([]); triedRef.current.clear(); loadedUrlRef.current = null;
+    probeKeyRef.current = null; setProbe(null); setProbeDone(false);
     setSourceIdx(0); setBoundaryKey((k) => k + 1);
     playback.refetch(); directQuery.refetch();
   };
   if (needsResolve && !resolutionReady) return <View style={{ flex: 1, backgroundColor: '#000' }}>
     <Loading label="Resolving direct connection…" /></View>;
+  if (needsResolve && !probeDone && streams.length) return <View style={{ flex: 1, backgroundColor: '#000' }}>
+    <Loading label="Testing stream connection…" /></View>;
   if (needsResolve && playback.isLoading && !direct?.streams.length) return <View style={{ flex: 1, backgroundColor: '#000' }}>
     <Loading label="Resolving stream…" /></View>;
   if (!streams.length) return (
@@ -553,7 +595,7 @@ export default function PlayerScreen({ route, navigation }: any) {
                 {menu === 'quality' ? 'Quality / Source' : menu === 'subtitles' ? 'Subtitles' : 'Playback speed'}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {menu === 'quality' ? streams.map((s, i) => (
+                {menu === 'quality' ? effectiveStreams.map((s, i) => (
                   <Pressable key={s.id || i}
                     onPress={() => { setSourceIdx(i); setFailed(null); setMenu(null); showControls(); }}
                     style={[styles.chip, { backgroundColor: i === sourceIdx ? colors.accent : 'rgba(255,255,255,0.14)' }]}>

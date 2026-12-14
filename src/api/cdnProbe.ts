@@ -1,0 +1,223 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_BASE_URL } from '../config';
+import { CDN_UA, isHakunayUrl, parseMediaUrl } from './media';
+import type { StreamSource } from '../types';
+
+// Self-solving CDN probe (2026-12-14): direct streams resolve on the
+// phone (5 streams, Money Heist S1E1) but every hakunaymatata CDN file
+// request still returns HTTP 429, and the developer doc's Part 4 (exact
+// CDN header set) is truncated/unavailable. Instead of guessing one
+// header identity, the app itself tests which profile the CDN accepts
+// from THIS phone/IP, with tiny sequential Range requests, then applies
+// the winner to playback and downloads.
+//
+// Rate-limit care: sequential only, max ~11 requests of 1 KB, stop at
+// first success, and a winning profile is cached in AsyncStorage so
+// later titles cost a single confirmation request. If everything 429s
+// we stop — no loops, no hammering.
+
+const CACHE_KEY = 'maxmovies:cdnProfile';
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36';
+const EXOPLAYER_UA = 'ExoPlayerLib/1.9.0 (Linux; Android 14)';
+
+export type CdnUrlForm = 'https' | 'http' | 'proxy';
+
+export interface CdnProbeAttempt {
+  profile: string;          // profile id, e.g. 'b-web-identity'
+  label: string;
+  urlForm: CdnUrlForm;
+  status: number | 'timeout' | 'network' | 'skipped';
+  ok: boolean;
+  note?: string;
+}
+export interface CdnWinner {
+  profile: string;
+  label: string;
+  headers: Record<string, string>;
+  urlForm: CdnUrlForm;
+}
+export interface CdnProbeOutcome {
+  winner: CdnWinner | null;
+  attempts: CdnProbeAttempt[];
+  fromCache: boolean;
+}
+
+interface Profile {
+  id: string;
+  label: string;
+  build: (ctx: ProbeContext) => Record<string, string> | null; // null = skip
+}
+interface ProbeContext {
+  host: string;             // resolving provider host, e.g. moviebox.ph
+  detailPath: string;
+  cookie?: string;          // signCookie / token cookie if the stream carries one
+}
+
+const detailReferer = (ctx: ProbeContext) =>
+  `https://${ctx.host}/movies/detail/${ctx.detailPath.replace(/^\/+/, '')}`;
+
+// Order matters: cheapest/most-likely first. (b) is the identity the
+// previous build sent to ExoPlayer and still 429'd there — but it has
+// never been tested via fetch, and fetch-vs-ExoPlayer differences are
+// themselves diagnostic.
+const PROFILES: Profile[] = [
+  { id: 'a-none', label: 'no custom headers', build: () => ({}) },
+  { id: 'b-web-identity', label: 'desktop UA+Origin+detail Referer', build: (c) => ({
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c) }) },
+  { id: 'c-mobile', label: 'mobile Chrome UA+detail Referer', build: (c) => ({
+      'User-Agent': MOBILE_UA, Referer: detailReferer(c) }) },
+  { id: 'd-exoplayer', label: 'ExoPlayer UA only', build: () => ({ 'User-Agent': EXOPLAYER_UA }) },
+  { id: 'e-referer-only', label: 'detail Referer only', build: (c) => ({ Referer: detailReferer(c) }) },
+  { id: 'f-root-referer', label: 'root Referer+desktop UA', build: (c) => ({
+      'User-Agent': CDN_UA, Referer: `https://${c.host}/` }) },
+  { id: 'g-origin-only', label: 'Origin only', build: (c) => ({ Origin: `https://${c.host}` }) },
+  { id: 'h-accept', label: 'Accept */*+desktop UA', build: () => ({
+      'User-Agent': CDN_UA, Accept: '*/*' }) },
+  { id: 'i-cookie', label: 'Cookie only', build: (c) => (c.cookie ? { Cookie: c.cookie } : null) },
+];
+
+export function transformCdnUrl(url: string, form: CdnUrlForm): string {
+  const { uri } = parseMediaUrl(url);
+  if (form === 'http') return uri.replace(/^https:\/\//i, 'http://');
+  if (form === 'proxy') return `${API_BASE_URL}/api/media-proxy?url=${encodeURIComponent(uri)}`;
+  return uri;
+}
+
+// Per-stream auth headers (signCookie / signHeaderKey / custom) must ride
+// along regardless of the winning identity profile.
+function authHeadersOf(stream: StreamSource): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(stream.headers ?? {})) {
+    if (!/^(user-agent|origin|referer|accept)$/i.test(k)) out[k] = v;
+  }
+  return out;
+}
+
+async function probeOnce(
+  url: string, form: CdnUrlForm, headers: Record<string, string>, timeoutMs = 4000,
+): Promise<{ status: number | 'timeout' | 'network'; ok: boolean; note?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(transformCdnUrl(url, form), {
+      method: 'GET',
+      credentials: 'omit',
+      headers: { ...headers, Range: 'bytes=0-1023' },
+      signal: controller.signal,
+    });
+    const type = res.headers.get('content-type') || '';
+    // A 200 HTML page is an error page, not video bytes.
+    const ok = (res.status === 200 || res.status === 206) && !/text\/html/i.test(type);
+    return { status: res.status, ok, note: ok ? undefined : /text\/html/i.test(type) ? 'html response' : undefined };
+  } catch (e: any) {
+    return { status: e?.name === 'AbortError' ? 'timeout' : 'network', ok: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface CachedProfile { profile: string; urlForm: CdnUrlForm; savedAt: number }
+
+async function readCache(): Promise<CachedProfile | null> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.profile === 'string' && ['https', 'http', 'proxy'].includes(parsed?.urlForm)) return parsed;
+  } catch { /* ignore */ }
+  return null;
+}
+
+export async function clearCachedCdnProfile(): Promise<void> {
+  try { await AsyncStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
+}
+
+/**
+ * Probe the CDN with the given stream URL. Returns the winning header
+ * profile + URL form, or null if every profile was rejected.
+ * Only meaningful for hakunaymatata URLs; returns null winner with no
+ * attempts for anything else.
+ */
+export async function probeCdn(
+  stream: StreamSource, detailPath: string, host = 'moviebox.ph',
+): Promise<CdnProbeOutcome> {
+  const attempts: CdnProbeAttempt[] = [];
+  if (!isHakunayUrl(stream.url)) return { winner: null, attempts, fromCache: false };
+  const auth = authHeadersOf(stream);
+  const ctx: ProbeContext = { host, detailPath, cookie: auth.Cookie };
+  const byId = new Map(PROFILES.map((p) => [p.id, p]));
+
+  const tryProfile = async (profile: Profile, form: CdnUrlForm): Promise<CdnWinner | null> => {
+    const built = profile.build(ctx);
+    if (built === null) {
+      attempts.push({ profile: profile.id, label: profile.label, urlForm: form, status: 'skipped', ok: false, note: 'no cookie available' });
+      return null;
+    }
+    const headers = { ...built, ...auth };
+    const r = await probeOnce(stream.url, form, headers);
+    attempts.push({ profile: profile.id, label: profile.label, urlForm: form, status: r.status, ok: r.ok, note: r.note });
+    return r.ok ? { profile: profile.id, label: profile.label, headers, urlForm: form } : null;
+  };
+
+  // Cached winner first: one confirmation request in the common case.
+  const cached = await readCache();
+  if (cached && byId.has(cached.profile)) {
+    const winner = await tryProfile(byId.get(cached.profile)!, cached.urlForm);
+    if (winner) return { winner, attempts, fromCache: true };
+    // Cached profile stopped working: fall through to the full sweep.
+  }
+
+  for (const profile of PROFILES) {
+    if (cached && profile.id === cached.profile && cached.urlForm === 'https') continue; // just failed
+    const winner = await tryProfile(profile, 'https');
+    if (winner) {
+      AsyncStorage.setItem(CACHE_KEY, JSON.stringify(
+        { profile: winner.profile, urlForm: winner.urlForm, savedAt: Date.now() } satisfies CachedProfile)).catch(() => {});
+      return { winner, attempts, fromCache: false };
+    }
+  }
+
+  // Alternate URL forms, one tiny probe each: plain http (some CDNs
+  // rate-limit only the TLS endpoint / SNI), then the media-proxy
+  // (documented web-only and 403 from datacenter, but the phone is a
+  // different IP — worth exactly one probe).
+  const altForms: { form: CdnUrlForm; profile: Profile }[] = [
+    { form: 'http', profile: byId.get('b-web-identity')! },
+    { form: 'proxy', profile: byId.get('a-none')! },
+  ];
+  for (const { form, profile } of altForms) {
+    if (cached && cached.urlForm === form && cached.profile === profile.id) continue;
+    const winner = await tryProfile(profile, form);
+    if (winner) {
+      AsyncStorage.setItem(CACHE_KEY, JSON.stringify(
+        { profile: winner.profile, urlForm: winner.urlForm, savedAt: Date.now() } satisfies CachedProfile)).catch(() => {});
+      return { winner, attempts, fromCache: false };
+    }
+  }
+
+  // Everything rejected: drop any stale cache so the next title probes
+  // fresh, and stop. No loop.
+  await clearCachedCdnProfile();
+  return { winner: null, attempts, fromCache: false };
+}
+
+/** Apply a probe winner to a stream: URL form + identity headers,
+ *  preserving that stream's own auth headers. Non-CDN streams unchanged. */
+export function applyCdnWinner(stream: StreamSource, winner: CdnWinner | null): StreamSource {
+  if (!winner || !isHakunayUrl(stream.url)) return stream;
+  return {
+    ...stream,
+    url: transformCdnUrl(stream.url, winner.urlForm),
+    headers: { ...winner.headers, ...authHeadersOf(stream) },
+  };
+}
+
+export function formatProbeAttempts(outcome: CdnProbeOutcome | null): string {
+  if (!outcome || !outcome.attempts.length) return 'CDN probe: not run';
+  const lines = outcome.attempts.map((a) =>
+    `probe ${a.profile} (${a.label}) via ${a.urlForm} -> ${typeof a.status === 'number' ? `HTTP ${a.status}` : a.status}${a.ok ? ' OK' : ''}${a.note ? ` (${a.note})` : ''}`);
+  lines.push(outcome.winner
+    ? `CDN probe winner: ${outcome.winner.profile} via ${outcome.winner.urlForm}${outcome.fromCache ? ' (cached)' : ''}`
+    : 'CDN probe winner: none — every header profile rejected');
+  return lines.join('\n');
+}
