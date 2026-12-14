@@ -217,3 +217,13 @@ from |header suffix, useCaching false. Error/no-source screens show a
 selectable diagnostics trace (direct vs server stream counts, per-host
 token/play/download outcomes incl. hasResource, every attempt with
 origin/quality/host/status/raw error) with a Share diagnostics button.
+
+## Direct token bootstrap fix (The Boys S1E1 diagnostics, 2026-12-14)
+Phone diagnostics: direct streams 0; 123movienow.cc token ok but
+hasResource false; other hosts "no x-user header" and play never attempted.
+Probe from datacenter: every Origin host returns BOTH x-user and a
+set-cookie token (expose-headers *), so phone header loss is RN/parallel
+bootstrap related. Fix: token extracted from x-user, set-cookie, or body
+(source shown in diagnostics); hosts resolved sequentially; first token
+borrowed for hosts whose bootstrap yields none (labelled "borrowed from
+<host>"); Cookie: token= sent alongside Bearer.

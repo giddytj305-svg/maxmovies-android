@@ -51,7 +51,7 @@ function headersFor(host: string, token?: string): Record<string, string> {
     Referer: `https://${host}/`,
     'x-request-lang': 'en',
     'x-client-info': '{"timezone":"Africa/Nairobi"}',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token ? { Authorization: `Bearer ${token}`, Cookie: `token=${token}` } : {}),
   };
 }
 
@@ -81,31 +81,48 @@ export interface DirectPlaybackResult {
   diagnostics: DirectHostOutcome[];
 }
 
+function extractToken(headers: Headers, data: any): { token: string | null; source: string } {
+  const xu = headers.get('x-user');
+  if (xu) return { token: xu, source: 'x-user' };
+  // RN fetch may hide x-user but expose combined set-cookie.
+  const sc = headers.get('set-cookie') || '';
+  const m = sc.match(/(?:^|[,;]\s*)token=([^;,\s]+)/);
+  if (m) { try { return { token: decodeURIComponent(m[1]), source: 'set-cookie' }; } catch { return { token: m[1], source: 'set-cookie' }; } }
+  const bodyToken = data?.data?.token || data?.token || data?.data?.accessToken || data?.accessToken;
+  if (typeof bodyToken === 'string' && bodyToken) return { token: bodyToken, source: 'body' };
+  return { token: null, source: 'none' };
+}
+
+function cacheToken(host: string, token: string) {
+  let exp = Date.now() + 30 * 60_000;
+  try {
+    const payload = token.split('.')[1];
+    const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    if (json?.exp) exp = json.exp * 1000;
+  } catch { /* keep default */ }
+  tokenCache.set(host, { token, exp });
+}
+
 async function tokenFor(host: string): Promise<{ token: string | null; outcome: string }> {
   const cached = tokenCache.get(host);
   if (cached && cached.exp > Date.now() + 60_000) return { token: cached.token, outcome: 'ok (cached)' };
-  try {
-    const { status, headers, data } = await fetchJson(`${BFF}/subject/search-suggest`, {
-      method: 'POST',
-      headers: { ...headersFor(host), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ keyword: 'a' }),
-    });
-    const token = headers.get('x-user');
-    if (status !== 200) return { token: null, outcome: `http ${status}` };
-    if (data?.code !== 0) return { token: null, outcome: `code ${data?.code ?? '?'}` };
-    if (!token) return { token: null, outcome: 'no x-user header' };
-    // JWT payload exp (seconds) when parseable; else cache 30 minutes.
-    let exp = Date.now() + 30 * 60_000;
+  // Two bootstrap shapes: reference keyword, then empty keyword.
+  for (const keyword of ['a', '']) {
     try {
-      const payload = token.split('.')[1];
-      const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
-      if (json?.exp) exp = json.exp * 1000;
-    } catch { /* keep default */ }
-    tokenCache.set(host, { token, exp });
-    return { token, outcome: 'ok' };
-  } catch (e: any) {
-    return { token: null, outcome: e?.name === 'AbortError' ? 'timeout' : 'network error' };
+      const { status, headers, data } = await fetchJson(`${BFF}/subject/search-suggest`, {
+        method: 'POST',
+        headers: { ...headersFor(host), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyword }),
+      });
+      if (status !== 200) return { token: null, outcome: `http ${status}` };
+      if (data?.code !== 0) return { token: null, outcome: `code ${data?.code ?? '?'}` };
+      const { token, source } = extractToken(headers, data);
+      if (token) { cacheToken(host, token); return { token, outcome: `ok (${source})` }; }
+    } catch (e: any) {
+      return { token: null, outcome: e?.name === 'AbortError' ? 'timeout' : 'network error' };
+    }
   }
+  return { token: null, outcome: 'no token (x-user/cookie/body)' };
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -140,10 +157,15 @@ function mapSubtitle(raw: any): SubtitleTrack | null {
 
 async function playFromHost(
   host: string, subjectId: string, detailPath: string, season: number, episode: number,
+  borrowed?: { token: string; from: string },
 ): Promise<{ data: PlaybackData | null; outcome: DirectHostOutcome }> {
   const outcome: DirectHostOutcome = { host, token: '-', play: '-', download: '-', streams: 0 };
-  const { token, outcome: tokenOutcome } = await tokenFor(host);
-  outcome.token = tokenOutcome;
+  let token: string | null = null;
+  if (borrowed) { token = borrowed.token; outcome.token = `borrowed from ${borrowed.from}`; }
+  else {
+    const r = await tokenFor(host);
+    token = r.token; outcome.token = r.outcome;
+  }
   if (!token) return { data: null, outcome };
   const qs = new URLSearchParams({
     subjectId, se: String(season), ep: String(episode), detailPath,
@@ -188,24 +210,32 @@ async function resolveAcrossHosts(
   ordered: string[], subjectId: string, detailPath: string, season: number, episode: number,
   diagnostics: DirectHostOutcome[],
 ): Promise<PlaybackData | null> {
-  // Reference order: last-good/first host alone, remaining hosts in
-  // parallel if it is empty (sequential all-hosts could take 60s+).
-  const [first, ...rest] = ordered;
-  const firstResult = await playFromHost(first, subjectId, detailPath, season, episode)
-    .catch(() => ({ data: null, outcome: { host: first, token: 'error', play: '-', download: '-', streams: 0 } as DirectHostOutcome }));
-  diagnostics.push(firstResult.outcome);
-  if (firstResult.data?.streams.length) {
-    AsyncStorage.setItem(LAST_GOOD_KEY, first).catch(() => {});
-    return firstResult.data;
-  }
-  const results = await Promise.all(rest.map((host) =>
-    playFromHost(host, subjectId, detailPath, season, episode)
-      .catch(() => ({ data: null, outcome: { host, token: 'error', play: '-', download: '-', streams: 0 } as DirectHostOutcome }))));
-  results.forEach((r) => diagnostics.push(r.outcome));
-  const winnerIdx = results.findIndex((r) => r.data?.streams.length);
-  if (winnerIdx >= 0) {
-    AsyncStorage.setItem(LAST_GOOD_KEY, rest[winnerIdx]).catch(() => {});
-    return results[winnerIdx].data;
+  // Sequential per host (parallel bootstrap on phone yielded missing
+  // x-user for 4/5 hosts, 2026-12-14 diagnostics); play+download within
+  // a host stay parallel. First token obtained is borrowed for hosts
+  // whose own bootstrap yields none.
+  let borrowed: { token: string; from: string } | undefined;
+  for (const host of ordered) {
+    let result = await playFromHost(host, subjectId, detailPath, season, episode)
+      .catch(() => ({ data: null, outcome: { host, token: 'error', play: '-', download: '-', streams: 0 } as DirectHostOutcome }));
+    diagnostics.push(result.outcome);
+    const cached = tokenCache.get(host);
+    if (cached && !borrowed) borrowed = { token: cached.token, from: host };
+    if (result.data?.streams.length) {
+      AsyncStorage.setItem(LAST_GOOD_KEY, host).catch(() => {});
+      return result.data;
+    }
+    // Own bootstrap failed but another host gave a token: retry this
+    // Origin with the borrowed token before giving up on it.
+    if (result.outcome.play === '-' && borrowed && borrowed.from !== host) {
+      result = await playFromHost(host, subjectId, detailPath, season, episode, borrowed)
+        .catch(() => ({ data: null, outcome: { host, token: 'error', play: '-', download: '-', streams: 0 } as DirectHostOutcome }));
+      diagnostics.push(result.outcome);
+      if (result.data?.streams.length) {
+        AsyncStorage.setItem(LAST_GOOD_KEY, host).catch(() => {});
+        return result.data;
+      }
+    }
   }
   return null;
 }
