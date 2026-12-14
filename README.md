@@ -264,3 +264,5 @@ the URL ?sign= value) — merged with |header suffix headers (suffix wins)
 in player and downloads. Diagnostics attempt lines now list header names
 sent, e.g. hdr[User-Agent,Origin,Referer]. If phone still 429s with those
 headers, CDN rejection is IP/account-level and needs developer guidance.
+
+<!-- rebuild trigger: Maven Central 429 transient failure on run 11 -->
