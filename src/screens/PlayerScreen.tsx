@@ -110,6 +110,8 @@ class PlayerErrorBoundary extends React.Component<
   }
 }
 
+const MAX_SOURCE_ATTEMPTS = 4; // hard cap per open; manual Retry resets
+const ATTEMPT_TIMEOUT_MS = 6000; // watchdog: no readyToPlay -> next/fail
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 type Menu = 'quality' | 'subtitles' | 'speed' | null;
 
@@ -131,8 +133,6 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [probe, setProbe] = useState<CdnProbeOutcome | null>(null);
   const [probeDone, setProbeDone] = useState(false);
   const probeKeyRef = useRef<string | null>(null);
-  const reResolveRef = useRef(false);
-  const [generation, setGeneration] = useState(0);
   const [boundaryKey, setBoundaryKey] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
@@ -157,7 +157,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     queryKey: ['playback', p.id, season, episode],
     queryFn: () => playbackService.playback(p.id, p.detailPath, season, episode),
     enabled: needsResolve,
-    staleTime: 0, gcTime: 0, refetchOnMount: 'always', retry: 2,
+    staleTime: 0, gcTime: 0, refetchOnMount: 'always', retry: 0,
   });
   // Phone-direct FIRST (parallel with server): server-issued signed URLs
   // consistently 429 for Max on Wi-Fi and mobile data, so direct streams
@@ -218,7 +218,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   useEffect(() => {
     if (!needsResolve || !resolutionReady) return;
     if (!probeTarget) { setProbeDone(true); return; }
-    const key = `${p.id}-${season}-${episode}-${generation}`;
+    const key = `${p.id}-${season}-${episode}`;
     if (probeKeyRef.current === key) return;
     probeKeyRef.current = key;
     let live = true;
@@ -231,7 +231,7 @@ export default function PlayerScreen({ route, navigation }: any) {
       .catch(() => { if (live) { setProbeDone(true); setStatusText(null); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsResolve, resolutionReady, probeTarget?.url, generation]);
+  }, [needsResolve, resolutionReady, probeTarget?.url]);
 
   // Create the player ONCE with no source. Passing a changing source to
   // useVideoPlayer releases/recreates the native player on every change
@@ -260,46 +260,35 @@ export default function PlayerScreen({ route, navigation }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directQuery.data, direct, playback.data, attempts, probe, season, episode]);
 
-  const refetchRef = useRef<() => void>(() => {});
-  refetchRef.current = () => { playback.refetch(); directQuery.refetch(); };
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const advanceOrFail = useCallback((error: any) => {
+    if (watchdogRef.current) { clearTimeout(watchdogRef.current); watchdogRef.current = null; }
     const list = streamsRef.current;
     const currentStream = list[sourceIdxRef.current];
     const status = httpStatusOf(error);
     const raw = errorTextOf(error).slice(0, 180);
+    const hdrNames = currentStream ? Object.keys(mergedStreamHeaders(currentStream) ?? {}) : [];
     const attemptLine = currentStream
-      ? `${currentStream.origin ?? '?'} ${currentStream.label || currentStream.format} ${hostOf(currentStream.url)} hdr[${Object.keys(mergedStreamHeaders(currentStream) ?? {}).join(',') || 'none'}] -> ${status ? `HTTP ${status}` : isHttpRejection(error) ? 'HTTP rejection (no code in error)' : 'error'}${raw ? ` (${raw})` : ''}`
+      ? `${currentStream.origin ?? '?'} ${currentStream.pool ?? '?'}pool ${currentStream.resolution ? `${currentStream.resolution}p` : currentStream.label || currentStream.format} ${hostOf(currentStream.url)} hdr[${hdrNames.join(',') || 'none'}] cookie:${hdrNames.some((h) => /^cookie$/i.test(h)) ? 'sent' : 'not-sent'} -> ${status ? `HTTP ${status}` : isHttpRejection(error) ? 'HTTP rejection (no code in error)' : 'error'}${raw ? ` (${raw})` : ''}`
       : `error (${raw})`;
     setAttempts((prev) => (prev.includes(attemptLine) ? prev : [...prev, attemptLine]));
-    const next = list.findIndex((st, i) => i !== sourceIdxRef.current && !triedRef.current.has(st.url));
-    // Backoff before hitting the CDN again; each URL tried once, failover
-    // crosses from the direct pool into the server pool automatically.
-    if (next >= 0 && triedRef.current.size < 6) {
-      const nextStream = list[next];
-      setStatusText(nextStream.origin !== currentStream?.origin
-        ? 'Trying another connection…' : 'Trying another source…');
+    const triedCount = triedRef.current.size;
+    const next = triedCount < MAX_SOURCE_ATTEMPTS
+      ? list.findIndex((st, i) => i !== sourceIdxRef.current && !triedRef.current.has(st.url))
+      : -1;
+    if (next >= 0) {
+      const ns = list[next];
+      setStatusText(`Trying ${ns.origin ?? ''} ${ns.pool ?? ''}pool ${ns.resolution ? `${ns.resolution}p` : ns.label || ''}… ${triedCount + 1}/${MAX_SOURCE_ATTEMPTS}`);
       if (failTimer.current) clearTimeout(failTimer.current);
-      failTimer.current = setTimeout(() => { setStatusText(null); setSourceIdx(next); },
-        status === '429' || isHttpRejection(error) ? 4000 : 1500);
-    } else if (needsResolve && !reResolveRef.current) {
-      // One fresh re-resolve after 10s: signed URLs may be stale/poisoned
-      // (t param can be 15-55 min old at resolve time in probes).
-      reResolveRef.current = true;
-      setStatusText('Refreshing stream links…');
-      if (failTimer.current) clearTimeout(failTimer.current);
-      failTimer.current = setTimeout(() => {
-        triedRef.current.clear(); loadedUrlRef.current = null;
-        probeKeyRef.current = null; reResolveRef.current = false; setProbe(null); setProbeDone(false);
-        setSourceIdx(0); setGeneration((g) => g + 1); refetchRef.current();
-      }, 10000);
+      failTimer.current = setTimeout(() => setSourceIdx(next), 800);
     } else {
+      // Hard stop: NO automatic re-resolve/refresh loop (that loop hid
+      // diagnostics from Max, 2026-12-14). Manual Retry only.
       setStatusText(null);
-      // Every source rejected: forget the cached CDN profile so the
-      // next attempt runs the full probe sweep again.
       clearCachedCdnProfile().catch(() => {});
       setFailed(status === '429' || isHttpRejection(error)
-        ? 'The stream server rejected the request (rate-limit / HTTP error) on every source, direct and server. Wait a minute, then tap Retry — repeated tapping makes it worse.'
-        : raw || 'This source could not be played. It may have expired or the server rejected the request.');
+        ? `Stream server rejected every source tried (${triedCount}/${MAX_SOURCE_ATTEMPTS} attempts, HTTP ${status ?? 'error'}). Diagnostics below — Share them, wait, then tap Retry manually.`
+        : raw || 'This source could not be played. Diagnostics below.');
     }
   }, []);
 
@@ -309,6 +298,11 @@ export default function PlayerScreen({ route, navigation }: any) {
     if (!resolutionReady || (needsResolve && !probeDone) || !current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
     loadedUrlRef.current = url;
     triedRef.current.add(url);
+    setStatusText(`Trying ${current.origin ?? ''} ${current.pool ?? ''}pool ${current.resolution ? `${current.resolution}p` : current.label || ''}… ${triedRef.current.size}/${MAX_SOURCE_ATTEMPTS}`);
+    if (watchdogRef.current) clearTimeout(watchdogRef.current);
+    watchdogRef.current = setTimeout(() => {
+      if (loadedUrlRef.current === url) advanceOrFail('timeout: no readyToPlay within 6s');
+    }, ATTEMPT_TIMEOUT_MS);
     resumed.current = false;
     try {
       player.replace(sourceFor(current));
@@ -352,6 +346,8 @@ export default function PlayerScreen({ route, navigation }: any) {
     try {
       statusSub = player.addListener('statusChange', ({ status, error }: any) => {
         if (status === 'readyToPlay') {
+          if (watchdogRef.current) { clearTimeout(watchdogRef.current); watchdogRef.current = null; }
+          setStatusText(null);
           try {
             durationRef.current = player.duration || 0;
             setDuration(durationRef.current);
@@ -479,7 +475,7 @@ export default function PlayerScreen({ route, navigation }: any) {
         </Text>
         <Pressable onPress={() => Share.share({ message: diagnosticsText() }).catch(() => {})}
           style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Share diagnostics</Text>
+          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Copy / Share diagnostics</Text>
         </Pressable>
       </ScrollView>
     </View>);
@@ -492,7 +488,7 @@ export default function PlayerScreen({ route, navigation }: any) {
         </Text>
         <Pressable onPress={() => Share.share({ message: diagnosticsText() }).catch(() => {})}
           style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Share diagnostics</Text>
+          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Copy / Share diagnostics</Text>
         </Pressable>
       </ScrollView>
     </View>);
@@ -619,7 +615,7 @@ export default function PlayerScreen({ route, navigation }: any) {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {menu === 'quality' ? effectiveStreams.map((s, i) => (
                   <Pressable key={s.id || i}
-                    onPress={() => { setSourceIdx(i); setFailed(null); setMenu(null); showControls(); }}
+                    onPress={() => { triedRef.current.clear(); loadedUrlRef.current = null; setAttempts([]); setSourceIdx(i); setFailed(null); setMenu(null); showControls(); }}
                     style={[styles.chip, { backgroundColor: i === sourceIdx ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
                     <Text style={{ color: '#fff', fontWeight: '700' }}>
                       {s.label || s.format}{s.origin ? ` • ${s.origin}` : ''}{s.size ? ` • ${(s.size / 1048576).toFixed(0)} MB` : ''}

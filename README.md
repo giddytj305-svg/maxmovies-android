@@ -301,3 +301,11 @@ download URL is no longer attempted first); one fresh re-resolve retry
 after 10 s when every source is rejected. If this still 429s with
 cookies [token] in diagnostics, IP/account-level CDN rejection remains
 the likely explanation.
+
+## Playback failure behaviour (2026-12-14)
+Hard cap: probe sweep once (12s budget), then max 4 source attempts with
+6s watchdog each and live "Trying direct playpool 480p… n/4" progress.
+NO automatic re-resolve/refresh loop — on failure the diagnostics screen
+shows immediately (cookie names, probe lines incl. j-cookie-identity,
+attempts with pool/quality/host/headers/cookie-sent/HTTP code) with
+Copy/Share. Retry is manual only and resets the cap.

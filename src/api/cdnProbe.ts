@@ -98,7 +98,7 @@ function authHeadersOf(stream: StreamSource): Record<string, string> {
 }
 
 async function probeOnce(
-  url: string, form: CdnUrlForm, headers: Record<string, string>, timeoutMs = 4000,
+  url: string, form: CdnUrlForm, headers: Record<string, string>, timeoutMs = 2500,
 ): Promise<{ status: number | 'timeout' | 'network'; ok: boolean; note?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -144,7 +144,7 @@ export async function clearCachedCdnProfile(): Promise<void> {
  */
 export async function probeCdn(
   stream: StreamSource, detailPath: string, host = 'moviebox.ph',
-  options?: { onlyProfiles?: string[]; skipAltForms?: boolean },
+  options?: { onlyProfiles?: string[]; skipAltForms?: boolean; deadline?: number },
 ): Promise<CdnProbeOutcome> {
   const attempts: CdnProbeAttempt[] = [];
   if (!isHakunayUrl(stream.url)) return { winner: null, attempts, fromCache: false };
@@ -173,6 +173,7 @@ export async function probeCdn(
   }
 
   for (const profile of PROFILES) {
+    if (options?.deadline && Date.now() > options.deadline) break; // total probe budget
     if (options?.onlyProfiles && !options.onlyProfiles.includes(profile.id)) continue;
     if (cached && profile.id === cached.profile && cached.urlForm === 'https') continue; // just failed
     const winner = await tryProfile(profile, 'https');
@@ -192,6 +193,7 @@ export async function probeCdn(
     { form: 'proxy', profile: byId.get('a-none')! },
   ];
   for (const { form, profile } of options?.skipAltForms ? [] : altForms) {
+    if (options?.deadline && Date.now() > options.deadline) break;
     if (cached && cached.urlForm === form && cached.profile === profile.id) continue;
     const winner = await tryProfile(profile, form);
     if (winner) {
@@ -216,12 +218,13 @@ export async function probeCdnPools(
   const hakunay = streams.filter((st) => isHakunayUrl(st.url));
   const playTarget = hakunay.find((st) => st.pool !== 'download') ?? hakunay[0];
   if (!playTarget) return { winner: null, attempts: [], fromCache: false };
-  const first = await probeCdn(playTarget, detailPath, host);
+  const deadline = Date.now() + 12000; // hard probe budget so diagnostics appear fast
+  const first = await probeCdn(playTarget, detailPath, host, { deadline });
   if (first.winner) return first;
   const dlTarget = hakunay.find((st) => st.pool === 'download' && st.url !== playTarget.url);
   if (!dlTarget) return first;
   const second = await probeCdn(dlTarget, detailPath, host,
-    { onlyProfiles: ['a-none', 'b-web-identity', 'j-cookie-identity', 'i-cookie'], skipAltForms: true });
+    { onlyProfiles: ['a-none', 'b-web-identity', 'j-cookie-identity', 'i-cookie'], skipAltForms: true, deadline });
   return { winner: second.winner, attempts: [...first.attempts, ...second.attempts], fromCache: false };
 }
 
