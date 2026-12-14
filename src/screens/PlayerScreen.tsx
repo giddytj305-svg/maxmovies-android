@@ -6,7 +6,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
-import { fetchSubtitleText, mediaHeaders } from '../api/media';
+import { fetchSubtitleText, parseMediaUrl } from '../api/media';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
 import { store } from '../storage/store';
@@ -40,11 +40,28 @@ function fmtTime(sec: number): string {
 }
 
 // Native streams are fetched directly from the provider CDN (media-proxy is
-// web-only for streams, per Cinemax doc); headers only for hakunaymatata
-// hosts so Live TV / sports HLS is untouched. See src/api/media.ts.
-function sourceFor(url: string) {
-  const headers = mediaHeaders(url);
-  return headers ? { uri: url, headers } : { uri: url };
+// web-only for streams, per Cinemax doc). Headers come ONLY from a
+// |header suffix on the URL (live probe 2026-12-14: server playback returns
+// no suffix/headers, so none are sent — an invented Referer/UA is a 429
+// suspect). useCaching off for signed URLs so the cache layer cannot issue
+// duplicate CDN requests. See src/api/media.ts.
+function sourceFor(stream: StreamSource) {
+  const { uri, headers } = parseMediaUrl(stream.url);
+  const isHls = /hls/i.test(stream.format || '') || /\.m3u8(\?|$)/i.test(uri);
+  const isDash = /dash/i.test(stream.format || '') || /\.mpd(\?|$)/i.test(uri);
+  return {
+    uri,
+    ...(headers ? { headers } : {}),
+    contentType: (isHls ? 'hls' : isDash ? 'dash' : 'auto') as 'hls' | 'dash' | 'auto',
+    useCaching: false,
+  };
+}
+function hostOf(url: string): string {
+  try { return new URL(parseMediaUrl(url).uri).hostname; } catch { return 'unknown host'; }
+}
+function httpStatusOf(message?: string): string | null {
+  const m = message?.match(/\b(4\d\d|5\d\d)\b/);
+  return m ? m[1] : null;
 }
 
 class PlayerErrorBoundary extends React.Component<
@@ -101,17 +118,20 @@ export default function PlayerScreen({ route, navigation }: any) {
   const stateRef = useRef({ isPlaying, menu, locked });
   stateRef.current = { isPlaying, menu, locked };
 
+  // Signed stream URLs expire and may be rate-limited on reuse: never cache
+  // playback (reference: retry 2, always refetch on mount).
   const playback = useQuery({
     queryKey: ['playback', p.id, season, episode],
     queryFn: () => playbackService.playback(p.id, p.detailPath, season, episode),
     enabled: !!p.id && !!p.detailPath && !p.directUrl && !p.localUri,
+    staleTime: 0, gcTime: 0, refetchOnMount: 'always', retry: 2,
   });
 
   const streams: StreamSource[] = useMemo(() => {
     let list: StreamSource[] = [];
     if (p.localUri) list = [{ id: 'local', url: p.localUri, label: 'Offline', format: 'MP4', resolution: 0, size: 0 }];
     else if (p.directUrl) list = [{ id: 'direct', url: p.directUrl, label: 'Stream', format: String(p.directUrl).includes('.m3u8') ? 'HLS' : 'MP4', resolution: 0, size: 0 }];
-    else list = [...(playback.data?.streams ?? [])].sort((a, b) => (b.resolution || 0) - (a.resolution || 0));
+    else list = [...(playback.data?.streams ?? [])].sort((a, b) => Math.abs((a.resolution || 0) - 720) - Math.abs((b.resolution || 0) - 720));
     return list.filter((s) => isPlayableUrl(s?.url));
   }, [playback.data, p.directUrl, p.localUri]);
 
@@ -129,25 +149,38 @@ export default function PlayerScreen({ route, navigation }: any) {
     try { pl.timeUpdateEventInterval = 0.5; } catch { /* player not ready */ }
   });
 
+  const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const advanceOrFail = useCallback((message?: string) => {
     const list = streamsRef.current;
-    const next = list.findIndex((s, i) => i > sourceIdxRef.current && !triedRef.current.has(s.url));
-    if (next >= 0) {
-      setSourceIdx(next);
+    const currentStream = list[sourceIdxRef.current];
+    const status = httpStatusOf(message);
+    const diag = currentStream
+      ? ` [${status ? `HTTP ${status} • ` : ''}${hostOf(currentStream.url)} • ${currentStream.label || currentStream.format}]`
+      : '';
+    const next = list.findIndex((s, i) => i !== sourceIdxRef.current && !triedRef.current.has(s.url));
+    // Backoff before hitting the CDN again: instant source-hopping after a
+    // 429 makes rate-limiting worse. Cap is inherent (each URL tried once).
+    if (next >= 0 && triedRef.current.size < 4) {
+      if (failTimer.current) clearTimeout(failTimer.current);
+      failTimer.current = setTimeout(() => setSourceIdx(next), status === '429' ? 4000 : 1500);
     } else {
-      setFailed(message || 'This source could not be played. It may have expired or the server rejected the request.');
+      setFailed(
+        (status === '429'
+          ? 'The stream server is rate-limiting requests (HTTP 429). Wait a minute, then tap Retry — repeated tapping makes it worse.'
+          : message || 'This source could not be played. It may have expired or the server rejected the request.') + diag,
+      );
     }
   }, []);
 
   // Load / switch source on the single player instance.
   useEffect(() => {
     const url = current?.url;
-    if (!isPlayableUrl(url) || loadedUrlRef.current === url) return;
+    if (!current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
     loadedUrlRef.current = url;
     triedRef.current.add(url);
     resumed.current = false;
     try {
-      player.replace(sourceFor(url));
+      player.replace(sourceFor(current));
     } catch {
       advanceOrFail('The video player could not load this source.');
       return;
@@ -222,6 +255,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     return () => {
       clearInterval(save);
       if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (failTimer.current) clearTimeout(failTimer.current);
       try { statusSub?.remove(); } catch { /* ignore */ }
       try { playingSub?.remove(); } catch { /* ignore */ }
       try { timeSub?.remove(); } catch { /* ignore */ }

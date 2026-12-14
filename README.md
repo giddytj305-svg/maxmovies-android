@@ -161,3 +161,20 @@ That commit triggers the first APK build.
   numbered chapter rows (reading chapter highlighted), reader with chapter
   heading, ornament dividers, drop-cap first paragraph, justified serif
   body, font-size control and dark/light reading themes preserved.
+
+## HTTP 429 streaming investigation (2026-12-14)
+Live probe of moviebox.playback (2 movies, 1 episode): streams are
+{id,label,format,resolution,size,url} on bcdnxw.hakunaymatata.com with
+signed ?sign=&t= query, NO |header suffix, NO headers field; subtitles on
+cacdn.hakunaymatata.com .srt. Reference app therefore sends no custom
+headers for movie streams. Fixes: removed invented browser UA + Referer
+(cinemax server domain) — prime 429 suspect; headers now only from a
+|header suffix (parsed per doc, shared player/downloads); playback query
+never cached (staleTime/gcTime 0, refetchOnMount always, retry 2) so signed
+URLs are always fresh; expo-video source {uri,headers?,contentType,
+useCaching:false}; error failover backs off (4s on 429) instead of instant
+source-hopping, each URL tried once; default quality closest to 720p
+without a second load; error screen shows HTTP status/host/quality
+diagnostics. If 429 persists on-device, next lever is phone-direct
+provider playback resolution (signed URL issued to the phone IP) using the
+doc's playback host list — needs full Part 4 provider details.

@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system';
 import { playbackService } from '../api/playbackService';
-import { mediaHeaders } from '../api/media';
+import { parseMediaUrl } from '../api/media';
 import { store } from './store';
 import type { DownloadRecord, TitleDetail } from '../types';
 
@@ -37,7 +37,8 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
   const list = await store.getDownloads();
   await store.setDownloads([record, ...list.filter((d) => d.key !== key)]);
   emit();
-  const task = FileSystem.createDownloadResumable(direct.url, fileUri, { headers: mediaHeaders(direct.url) }, (p) => {
+  const parsed = parseMediaUrl(direct.url); // same |header suffix headers as playback
+  const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: parsed.headers }, (p) => {
     const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
     update(key, { progress, sizeBytes: p.totalBytesExpectedToWrite || direct.size || 0 });
   });
