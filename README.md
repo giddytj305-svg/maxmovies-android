@@ -227,3 +227,25 @@ bootstrap related. Fix: token extracted from x-user, set-cookie, or body
 (source shown in diagnostics); hosts resolved sequentially; first token
 borrowed for hosts whose bootstrap yields none (labelled "borrowed from
 <host>"); Cookie: token= sent alongside Bearer.
+
+## Detail-page Referer unlocks direct streams (Stranger Things diagnostics)
+Phone diagnostics: only first host (123movienow.cc) bootstrapped a token;
+borrowed-token play/download on every host returned 200/code 0 but
+hasResource false, streams 0; server stream still 429. Probes (real
+Stranger Things S1E1 subject/detailPath chained from Cinemax): token is
+NOT host-bound (cross-origin borrowed token = 200/code 0); Origin host
+decides region validity (123movienow 403 invalid region from datacenter,
+valid from Kenyan phone; moviebox.ph valid both). Root cause found:
+play/download with Referer https://<host>/ return hasResource:false
+everywhere, but Referer https://<host>/movies/detail/<detailPath>
+returns hasResource:true with streams (480p unlocked; 1080/2160
+vipLocked, empty url) and download captions — even with no token.
+https://<host>/<detailPath> does not work. Fixes: detail-page Referer on
+play/download; moviebox.ph bootstraps first; bootstrap/play use
+credentials:'omit' (RN cookie jar resending first host's token cookie is
+the likely first-host-only token artifact); bootstrap failure no longer
+skips a host; stream mapping reads `resolutions` field; diagnostics show
+bootstrap http status and x-user/set-cookie presence. Next diagnostics:
+expect moviebox.ph play hasResource true streams>=1 and direct attempt in
+player; if direct stream then 429s at CDN, that is a separate CDN/IP
+issue and the attempt line will show it.

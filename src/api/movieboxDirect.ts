@@ -20,14 +20,25 @@ import type { PlaybackData, StreamSource, SubtitleTrack } from '../types';
 // - GET /wefeed-h5api-bff/subject/download?... -> 200 {code:0,data:
 //   {captions,downloads,hasResource,...}}
 // - Origin host matters (region): moviebox.ph / movie-box.co / moviebox.net
-//   returned code 0; 123movienow.cc / filmboom.top returned 403
-//   "invalid region" from the probe IP; legacy h5.aoneroom.com play/download
-//   also 403 invalid region; direct https://<host>/wefeed-h5api-bff timed
-//   out. Streams were EMPTY from the datacenter IP for every allowed host
-//   (hasResource:false) while BFF detail said hasResource:true, so stream
-//   item fields could not be observed; mapping below is alias-defensive and
-//   only accepts items with a real http(s) URL. On a Kenyan phone IP the
-//   same requests are expected to return streams (reference app behaviour).
+//   returned code 0 from the probe IP; 123movienow.cc / filmboom.top
+//   returned 403 "invalid region" there but 123movienow is valid from
+//   Max's Kenyan phone IP. Token itself is NOT host-bound (borrowed token
+//   play returned 200/code 0 cross-origin); Origin/Referer host decides
+//   region validity.
+// - CRITICAL (probed 2026-12-14, Stranger Things S1E1): play/download with
+//   Referer https://<host>/ return hasResource:false, streams [] on every
+//   host/IP, while Referer https://<host>/movies/detail/<detailPath>
+//   returns hasResource:true with real streams (480p unlocked, 1080/2160
+//   vipLocked with empty url) and download captions. Root-path Referer
+//   https://<host>/<detailPath> does NOT work. Token is not even required
+//   when the detail Referer is present. Stream items:
+//   {id,url,format,resolutions:"480",size,duration,codecName,signCookie,
+//   signHeaderKey,vipLocked}; captions {id,url,lan,lanName,size,delay}.
+// - Phone diagnostics: only the FIRST bootstrapped host yielded a token;
+//   later hosts got no x-user/cookie/body token. Likely RN cookie jar:
+//   first set-cookie token is resent on later bootstraps and the provider
+//   then issues no new token. Bootstrap therefore uses credentials:'omit'
+//   and moviebox.ph (region-valid on both probe and phone IPs) goes first.
 //
 // Player resolves this FIRST (in parallel with server playback) since
 // server-issued signed URLs consistently 429 for Max (2026-12-14, Wi-Fi
@@ -36,19 +47,21 @@ import type { PlaybackData, StreamSource, SubtitleTrack } from '../types';
 // provider host answered on the phone.
 
 const BFF = 'https://h5-api.aoneroom.com/wefeed-h5api-bff';
-const HOSTS = ['123movienow.cc', 'moviebox.ph', 'movie-box.co', 'moviebox.net', 'filmboom.top'];
+const HOSTS = ['moviebox.ph', '123movienow.cc', 'movie-box.co', 'moviebox.net', 'filmboom.top'];
 const LAST_GOOD_KEY = 'maxmovies:directHost';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
 
 interface CachedToken { token: string; exp: number }
 const tokenCache = new Map<string, CachedToken>();
 
-function headersFor(host: string, token?: string): Record<string, string> {
+function headersFor(host: string, token?: string, detailPath?: string): Record<string, string> {
   return {
     'User-Agent': UA,
     Accept: 'application/json, text/plain, */*',
     Origin: `https://${host}`,
-    Referer: `https://${host}/`,
+    // Play/download REQUIRE the detail-page Referer (see header comment);
+    // bootstrap/detail use the site root.
+    Referer: detailPath ? `https://${host}/movies/detail/${detailPath.replace(/^\/+/, '')}` : `https://${host}/`,
     'x-request-lang': 'en',
     'x-client-info': '{"timezone":"Africa/Nairobi"}',
     ...(token ? { Authorization: `Bearer ${token}`, Cookie: `token=${token}` } : {}),
@@ -107,22 +120,28 @@ async function tokenFor(host: string): Promise<{ token: string | null; outcome: 
   const cached = tokenCache.get(host);
   if (cached && cached.exp > Date.now() + 60_000) return { token: cached.token, outcome: 'ok (cached)' };
   // Two bootstrap shapes: reference keyword, then empty keyword.
+  // credentials:'omit' so RN's cookie jar does not resend the first host's
+  // token cookie on later bootstraps (phone: only first host got a token).
+  let lastOutcome = 'no token (x-user/cookie/body)';
   for (const keyword of ['a', '']) {
     try {
       const { status, headers, data } = await fetchJson(`${BFF}/subject/search-suggest`, {
         method: 'POST',
-        headers: { ...headersFor(host), 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        headers: { ...headersFor(host), 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
         body: JSON.stringify({ keyword }),
       });
-      if (status !== 200) return { token: null, outcome: `http ${status}` };
-      if (data?.code !== 0) return { token: null, outcome: `code ${data?.code ?? '?'}` };
+      const hdr = `hdr x-user:${headers.get('x-user') ? 'y' : 'n'} set-cookie:${headers.get('set-cookie') ? 'y' : 'n'}`;
+      if (status !== 200) return { token: null, outcome: `http ${status} ${hdr}` };
+      if (data?.code !== 0) return { token: null, outcome: `code ${data?.code ?? '?'} ${hdr}` };
       const { token, source } = extractToken(headers, data);
-      if (token) { cacheToken(host, token); return { token, outcome: `ok (${source})` }; }
+      if (token) { cacheToken(host, token); return { token, outcome: `ok (${source}) http ${status}` }; }
+      lastOutcome = `no token http ${status} ${hdr}`;
     } catch (e: any) {
       return { token: null, outcome: e?.name === 'AbortError' ? 'timeout' : 'network error' };
     }
   }
-  return { token: null, outcome: 'no token (x-user/cookie/body)' };
+  return { token: null, outcome: lastOutcome };
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -135,7 +154,7 @@ function mapStream(raw: any, kind: string, i: number): StreamSource | null {
   if (!raw || typeof raw !== 'object') return null;
   const url = str(raw.url) || str(raw.link) || str(raw.playUrl) || str(raw.src);
   if (!/^https?:\/\//i.test(url)) return null;
-  const resolution = num(raw.resolution) || num(raw.height) || num(String(raw.quality ?? '').replace(/\D/g, ''));
+  const resolution = num(raw.resolution) || num(raw.resolutions) || num(raw.height) || num(String(raw.quality ?? '').replace(/\D/g, ''));
   const format = str(raw.format) || str(raw.type) || (kind === 'hls' ? 'HLS' : kind === 'dash' ? 'DASH' : /\.m3u8/i.test(url) ? 'HLS' : /\.mpd/i.test(url) ? 'DASH' : 'MP4');
   return {
     id: str(raw.id) || `direct-${kind}-${i}`,
@@ -166,11 +185,13 @@ async function playFromHost(
     const r = await tokenFor(host);
     token = r.token; outcome.token = r.outcome;
   }
-  if (!token) return { data: null, outcome };
+  // No token is not fatal: with the detail-page Referer, play/download
+  // returned streams even unauthenticated in probes. Still attempt.
+  if (!token) outcome.token = `${outcome.token}; play attempted without token`;
   const qs = new URLSearchParams({
     subjectId, se: String(season), ep: String(episode), detailPath,
   }).toString();
-  const init = { method: 'GET', headers: headersFor(host, token) };
+  const init = { method: 'GET', credentials: 'omit' as const, headers: headersFor(host, token ?? undefined, detailPath) };
   const [play, download] = await Promise.allSettled([
     fetchJson(`${BFF}/subject/play?${qs}`, init),
     fetchJson(`${BFF}/subject/download?${qs}`, init),
