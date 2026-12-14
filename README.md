@@ -284,3 +284,20 @@ HTTP status) and flag the fetch-vs-ExoPlayer difference if the probe
 succeeds via fetch but ExoPlayer still gets 429. If every profile is
 rejected, the cache is cleared and playback proceeds with the previous
 identity headers so failover/diagnostics still run.
+
+## Cookie capture, download pool, cap-aware default (Wednesday diagnostics)
+Probe sweep on Max's phone: every header profile 429 (html), http network
+error, proxy 426. Live probe (Wednesday S1E1): direct play AND download
+responses both Set-Cookie `token=...` (also x-user header); play pool
+bcdnxw (360/480 unlocked, 720 vipLocked empty URL, playConfig
+maxResolution 480), download pool bcdnw (360/480/720 unlocked). URL query
+is only sign+t on both pools; t can be 15-55 min old at resolve time
+(provider caches signed URLs per file). Implemented: play/download
+Set-Cookie captured and sent as Cookie on CDN probe/player/download
+requests (diagnostics show cookie names); streams tagged pool
+play/download and probe sweeps play pool then abbreviated download-pool
+sweep; default quality closest to playConfig cap (over-cap last, so 720
+download URL is no longer attempted first); one fresh re-resolve retry
+after 10 s when every source is rejected. If this still 429s with
+cookies [token] in diagnostics, IP/account-level CDN rejection remains
+the likely explanation.

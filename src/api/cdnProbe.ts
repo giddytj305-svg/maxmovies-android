@@ -64,6 +64,10 @@ const PROFILES: Profile[] = [
   { id: 'a-none', label: 'no custom headers', build: () => ({}) },
   { id: 'b-web-identity', label: 'desktop UA+Origin+detail Referer', build: (c) => ({
       'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c) }) },
+  // Play/download responses Set-Cookie (token=... probed 2026-12-14);
+  // CDN may require that cookie WITH the web identity, not alone.
+  { id: 'j-cookie-identity', label: 'Cookie+desktop UA+Origin+detail Referer', build: (c) => (c.cookie ? {
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c), Cookie: c.cookie } : null) },
   { id: 'c-mobile', label: 'mobile Chrome UA+detail Referer', build: (c) => ({
       'User-Agent': MOBILE_UA, Referer: detailReferer(c) }) },
   { id: 'd-exoplayer', label: 'ExoPlayer UA only', build: () => ({ 'User-Agent': EXOPLAYER_UA }) },
@@ -140,6 +144,7 @@ export async function clearCachedCdnProfile(): Promise<void> {
  */
 export async function probeCdn(
   stream: StreamSource, detailPath: string, host = 'moviebox.ph',
+  options?: { onlyProfiles?: string[]; skipAltForms?: boolean },
 ): Promise<CdnProbeOutcome> {
   const attempts: CdnProbeAttempt[] = [];
   if (!isHakunayUrl(stream.url)) return { winner: null, attempts, fromCache: false };
@@ -150,12 +155,12 @@ export async function probeCdn(
   const tryProfile = async (profile: Profile, form: CdnUrlForm): Promise<CdnWinner | null> => {
     const built = profile.build(ctx);
     if (built === null) {
-      attempts.push({ profile: profile.id, label: profile.label, urlForm: form, status: 'skipped', ok: false, note: 'no cookie available' });
+      attempts.push({ profile: profile.id, label: `${stream.pool ?? 'play'}-pool ${profile.label}`, urlForm: form, status: 'skipped', ok: false, note: 'no cookie available' });
       return null;
     }
     const headers = { ...built, ...auth };
     const r = await probeOnce(stream.url, form, headers);
-    attempts.push({ profile: profile.id, label: profile.label, urlForm: form, status: r.status, ok: r.ok, note: r.note });
+    attempts.push({ profile: profile.id, label: `${stream.pool ?? 'play'}-pool ${profile.label}`, urlForm: form, status: r.status, ok: r.ok, note: r.note });
     return r.ok ? { profile: profile.id, label: profile.label, headers, urlForm: form } : null;
   };
 
@@ -168,6 +173,7 @@ export async function probeCdn(
   }
 
   for (const profile of PROFILES) {
+    if (options?.onlyProfiles && !options.onlyProfiles.includes(profile.id)) continue;
     if (cached && profile.id === cached.profile && cached.urlForm === 'https') continue; // just failed
     const winner = await tryProfile(profile, 'https');
     if (winner) {
@@ -185,7 +191,7 @@ export async function probeCdn(
     { form: 'http', profile: byId.get('b-web-identity')! },
     { form: 'proxy', profile: byId.get('a-none')! },
   ];
-  for (const { form, profile } of altForms) {
+  for (const { form, profile } of options?.skipAltForms ? [] : altForms) {
     if (cached && cached.urlForm === form && cached.profile === profile.id) continue;
     const winner = await tryProfile(profile, form);
     if (winner) {
@@ -199,6 +205,24 @@ export async function probeCdn(
   // fresh, and stop. No loop.
   await clearCachedCdnProfile();
   return { winner: null, attempts, fromCache: false };
+}
+
+/** Probe play-pool first; if rejected, abbreviated sweep on the
+ *  download-pool URL (bcdnw vs bcdnxw are different CDN hosts and may
+ *  rate-limit independently). */
+export async function probeCdnPools(
+  streams: StreamSource[], detailPath: string, host = 'moviebox.ph',
+): Promise<CdnProbeOutcome> {
+  const hakunay = streams.filter((st) => isHakunayUrl(st.url));
+  const playTarget = hakunay.find((st) => st.pool !== 'download') ?? hakunay[0];
+  if (!playTarget) return { winner: null, attempts: [], fromCache: false };
+  const first = await probeCdn(playTarget, detailPath, host);
+  if (first.winner) return first;
+  const dlTarget = hakunay.find((st) => st.pool === 'download' && st.url !== playTarget.url);
+  if (!dlTarget) return first;
+  const second = await probeCdn(dlTarget, detailPath, host,
+    { onlyProfiles: ['a-none', 'b-web-identity', 'j-cookie-identity', 'i-cookie'], skipAltForms: true });
+  return { winner: second.winner, attempts: [...first.attempts, ...second.attempts], fromCache: false };
 }
 
 /** Apply a probe winner to a stream: URL form + identity headers,

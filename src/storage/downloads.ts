@@ -18,18 +18,20 @@ async function update(key: string, patch: Partial<DownloadRecord>) {
   emit();
 }
 
-const pickMp4 = <T extends { format: string; url: string; resolution: number }>(streams: T[]): T | undefined =>
+const pickMp4 = (streams: StreamSource[]): StreamSource | undefined =>
   streams.filter((s) => /mp4/i.test(s.format) || /\.mp4(\?|$)/i.test(s.url))
-    .sort((a, b) => (b.resolution || 0) - (a.resolution || 0))[0];
+    // Download-pool URLs (bcdnw) first: they carry play/download
+    // Set-Cookie headers captured at resolve time.
+    .sort((a, b) => (a.pool === 'download' ? 0 : 1) - (b.pool === 'download' ? 0 : 1)
+      || (b.resolution || 0) - (a.resolution || 0))[0];
 
 export async function startDownload(detail: TitleDetail, season = 0, episode = 0): Promise<string> {
-  const playback = await playbackService.playback(detail.id, detail.detailPath, season, episode);
-  let direct = pickMp4(playback.streams);
+  // Phone-direct first: download-pool URLs + captured Set-Cookie headers.
+  const directFirst = await directPlayback(detail.id, detail.detailPath, season, episode).catch(() => null);
+  let direct = directFirst ? pickMp4(directFirst.streams) : undefined;
   if (!direct) {
-    // Server returned no downloadable file: resolve phone-direct (signed
-    // URL issued to the phone IP, avoids server-IP 429s).
-    const fallback = await directPlayback(detail.id, detail.detailPath, season, episode).catch(() => null);
-    if (fallback) direct = pickMp4(fallback.streams);
+    const playback = await playbackService.playback(detail.id, detail.detailPath, season, episode);
+    direct = pickMp4(playback.streams);
   }
   if (!direct) return 'Download unavailable for this source.';
   const key = `${detail.id}-${season}-${episode}`;

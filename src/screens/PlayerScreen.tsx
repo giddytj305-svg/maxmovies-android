@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
 import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
 import { fetchSubtitleText, isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
-import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdn, type CdnProbeOutcome } from '../api/cdnProbe';
+import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdnPools, type CdnProbeOutcome } from '../api/cdnProbe';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
 import { store } from '../storage/store';
@@ -131,6 +131,8 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [probe, setProbe] = useState<CdnProbeOutcome | null>(null);
   const [probeDone, setProbeDone] = useState(false);
   const probeKeyRef = useRef<string | null>(null);
+  const reResolveRef = useRef(false);
+  const [generation, setGeneration] = useState(0);
   const [boundaryKey, setBoundaryKey] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
@@ -178,8 +180,15 @@ export default function PlayerScreen({ route, navigation }: any) {
     if (p.localUri) list = [{ id: 'local', url: p.localUri, label: 'Offline', format: 'MP4', resolution: 0, size: 0 }];
     else if (p.directUrl) list = [{ id: 'direct', url: p.directUrl, label: 'Stream', format: String(p.directUrl).includes('.m3u8') ? 'HLS' : 'MP4', resolution: 0, size: 0 }];
     else {
-      const byQuality = (a: StreamSource, b: StreamSource) =>
-        Math.abs((a.resolution || 0) - 720) - Math.abs((b.resolution || 0) - 720);
+      // playConfig.maxResolution (480 probed) caps free playback; trying
+      // an over-cap 720p download-pool URL first may poison rate limits.
+      // Default to closest <= cap; over-cap sources fail over last.
+      const cap = direct?.maxResolution ? Math.min(720, direct.maxResolution) : 720;
+      const byQuality = (a: StreamSource, b: StreamSource) => {
+        const over = (s: StreamSource) => ((s.resolution || 0) > cap ? 1 : 0);
+        return over(a) - over(b)
+          || Math.abs((a.resolution || 0) - cap) - Math.abs((b.resolution || 0) - cap);
+      };
       const directPool = [...(direct?.streams ?? [])].sort(byQuality)
         .map((st) => ({ ...st, origin: 'direct' as const }));
       const serverPool = [...(playback.data?.streams ?? [])].sort(byQuality)
@@ -209,7 +218,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   useEffect(() => {
     if (!needsResolve || !resolutionReady) return;
     if (!probeTarget) { setProbeDone(true); return; }
-    const key = `${p.id}-${season}-${episode}`;
+    const key = `${p.id}-${season}-${episode}-${generation}`;
     if (probeKeyRef.current === key) return;
     probeKeyRef.current = key;
     let live = true;
@@ -217,12 +226,12 @@ export default function PlayerScreen({ route, navigation }: any) {
     const originHost = (() => {
       try { return new URL(probeTarget.headers?.Origin || '').hostname; } catch { return 'moviebox.ph'; }
     })();
-    probeCdn(probeTarget, p.detailPath, originHost || 'moviebox.ph')
+    probeCdnPools(streams, p.detailPath, originHost || 'moviebox.ph')
       .then((outcome) => { if (live) { setProbe(outcome); setProbeDone(true); setStatusText(null); } })
       .catch(() => { if (live) { setProbeDone(true); setStatusText(null); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsResolve, resolutionReady, probeTarget?.url]);
+  }, [needsResolve, resolutionReady, probeTarget?.url, generation]);
 
   // Create the player ONCE with no source. Passing a changing source to
   // useVideoPlayer releases/recreates the native player on every change
@@ -235,11 +244,11 @@ export default function PlayerScreen({ route, navigation }: any) {
   const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const diagnosticsText = useCallback((finalLine?: string) => {
     const hosts = (directQuery.data?.diagnostics ?? [])
-      .map((d) => `${d.host}: token ${d.token}, play ${d.play}, download ${d.download}, streams ${d.streams}${d.hasResource === false ? ', hasResource false' : ''}`)
+      .map((d) => `${d.host}: token ${d.token}, play ${d.play}, download ${d.download}, streams ${d.streams}${d.hasResource === false ? ', hasResource false' : ''}, cookies [${d.cookies ?? '?'}]`)
       .join('\n');
     return [
       `Title: ${p.title ?? ''} S${season}E${episode}`,
-      `Direct streams: ${direct?.streams.length ?? 0} | Server streams: ${playback.data?.streams.length ?? 0}`,
+      `Direct streams: ${direct?.streams.length ?? 0} (play ${direct?.streams.filter((s) => s.pool !== 'download').length ?? 0} / download ${direct?.streams.filter((s) => s.pool === 'download').length ?? 0}, cap ${direct?.maxResolution ?? '?'}) | Server streams: ${playback.data?.streams.length ?? 0}`,
       hosts ? `Direct hosts:\n${hosts}` : 'Direct hosts: not resolved',
       formatProbeAttempts(probe),
       probe?.winner && attempts.some((a) => a.includes('HTTP 429'))
@@ -251,6 +260,8 @@ export default function PlayerScreen({ route, navigation }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directQuery.data, direct, playback.data, attempts, probe, season, episode]);
 
+  const refetchRef = useRef<() => void>(() => {});
+  refetchRef.current = () => { playback.refetch(); directQuery.refetch(); };
   const advanceOrFail = useCallback((error: any) => {
     const list = streamsRef.current;
     const currentStream = list[sourceIdxRef.current];
@@ -270,6 +281,17 @@ export default function PlayerScreen({ route, navigation }: any) {
       if (failTimer.current) clearTimeout(failTimer.current);
       failTimer.current = setTimeout(() => { setStatusText(null); setSourceIdx(next); },
         status === '429' || isHttpRejection(error) ? 4000 : 1500);
+    } else if (needsResolve && !reResolveRef.current) {
+      // One fresh re-resolve after 10s: signed URLs may be stale/poisoned
+      // (t param can be 15-55 min old at resolve time in probes).
+      reResolveRef.current = true;
+      setStatusText('Refreshing stream links…');
+      if (failTimer.current) clearTimeout(failTimer.current);
+      failTimer.current = setTimeout(() => {
+        triedRef.current.clear(); loadedUrlRef.current = null;
+        probeKeyRef.current = null; reResolveRef.current = false; setProbe(null); setProbeDone(false);
+        setSourceIdx(0); setGeneration((g) => g + 1); refetchRef.current();
+      }, 10000);
     } else {
       setStatusText(null);
       // Every source rejected: forget the cached CDN profile so the

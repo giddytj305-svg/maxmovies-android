@@ -13,9 +13,9 @@ export interface TitleDetail extends Title {
   trailerUrl: string; genres: string[]; cast: CastMember[];
   seasons: Season[]; episodes: Record<string, unknown>; related: Title[];
 }
-export interface StreamSource { id: string; url: string; label: string; format: string; resolution: number; size: number; origin?: 'direct' | 'server' | 'local'; headers?: Record<string, string> }
+export interface StreamSource { id: string; url: string; label: string; format: string; resolution: number; size: number; origin?: 'direct' | 'server' | 'local'; pool?: 'play' | 'download' | 'server'; headers?: Record<string, string> }
 export interface SubtitleTrack { url: string; code: string; language: string }
-export interface PlaybackData { streams: StreamSource[]; subtitles: SubtitleTrack[] }
+export interface PlaybackData { streams: StreamSource[]; subtitles: SubtitleTrack[]; maxResolution?: number; cookieNames?: string[] }
 export interface LiveChannel { id: string; name: string; url: string; kind: string }
 export interface Team { id: string; name: string; abbreviation: string; avatar: string; score: string }
 export interface SportsMatch {

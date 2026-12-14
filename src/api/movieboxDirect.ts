@@ -89,6 +89,7 @@ export interface DirectHostOutcome {
   download: string;
   streams: number;
   hasResource?: boolean;
+  cookies?: string;     // cookie NAMES set by play/download responses
 }
 export interface DirectPlaybackResult {
   data: PlaybackData | null;
@@ -151,7 +152,7 @@ const num = (v: unknown): number => {
   return isFinite(n) ? n : 0;
 };
 
-function mapStream(raw: any, kind: string, i: number, host: string, detailPath: string): StreamSource | null {
+function mapStream(raw: any, kind: string, i: number, host: string, detailPath: string, cookieHeader?: string): StreamSource | null {
   if (!raw || typeof raw !== 'object') return null;
   const url = str(raw.url) || str(raw.link) || str(raw.playUrl) || str(raw.src);
   if (!/^https?:\/\//i.test(url)) return null;
@@ -164,7 +165,16 @@ function mapStream(raw: any, kind: string, i: number, host: string, detailPath: 
     format,
     resolution,
     size: num(raw.size) || num(raw.fileSize) || num(raw.bytes),
-    headers: cdnHeaders(host, detailPath, raw, url),
+    pool: kind === 'downloads' ? 'download' : 'play',
+    headers: (() => {
+      const h = cdnHeaders(host, detailPath, raw, url);
+      // Cookies set by the play/download response itself (probed
+      // 2026-12-14: Set-Cookie token=... on both) may be what the CDN
+      // checks; carry them on the file request, merged with any
+      // signCookie from the stream item.
+      if (cookieHeader) h.Cookie = h.Cookie ? `${h.Cookie}; ${cookieHeader}` : cookieHeader;
+      return h;
+    })(),
   };
 }
 
@@ -174,6 +184,21 @@ function mapSubtitle(raw: any): SubtitleTrack | null {
   if (!/^https?:\/\//i.test(url)) return null;
   const language = str(raw.language) || str(raw.lanName) || str(raw.name) || str(raw.lan) || str(raw.code);
   return { url, code: str(raw.code) || str(raw.lan) || language, language };
+}
+
+// Parse Set-Cookie response header into a Cookie request header value +
+// cookie names (for diagnostics; values never shown). RN may combine
+// multiple cookies into one string; split on commas that precede a
+// new name= pair.
+function cookiesFromHeaders(headers: Headers): { header: string; names: string[] } {
+  const raw = headers.get('set-cookie') || '';
+  const pairs: string[] = []; const names: string[] = [];
+  for (const part of raw.split(/,(?=\s*[A-Za-z0-9_\-]+=)/)) {
+    const first = part.split(';')[0].trim();
+    const eq = first.indexOf('=');
+    if (eq > 0) { pairs.push(first); names.push(first.slice(0, eq)); }
+  }
+  return { header: pairs.join('; '), names };
 }
 
 async function playFromHost(
@@ -200,6 +225,8 @@ async function playFromHost(
   ]);
   const streams: StreamSource[] = [];
   const subtitles: SubtitleTrack[] = [];
+  const cookieNames = new Set<string>();
+  let maxResolution = 0;
   const collect = (res: PromiseSettledResult<any>, field: 'play' | 'download') => {
     if (res.status !== 'fulfilled') {
       outcome[field] = res.reason?.name === 'AbortError' ? 'timeout' : 'network error';
@@ -207,12 +234,16 @@ async function playFromHost(
     }
     const d = res.value?.data;
     outcome[field] = `http ${res.value?.status}/code ${d?.code ?? '?'}`;
+    const cookies = res.value?.headers ? cookiesFromHeaders(res.value.headers) : { header: '', names: [] as string[] };
+    cookies.names.forEach((n) => cookieNames.add(n));
+    const cap = num(d?.data?.playConfig?.maxResolution);
+    if (cap) maxResolution = cap;
     if (typeof d?.data?.hasResource === 'boolean') outcome.hasResource = d.data.hasResource;
     if (res.value?.status !== 200 || d?.code !== 0 || !d?.data) return;
     for (const kind of ['streams', 'downloads', 'hls', 'dash']) {
       const arr = Array.isArray(d.data[kind]) ? d.data[kind] : [];
       arr.forEach((raw: any, i: number) => {
-        const mapped = mapStream(raw, kind, i, host, detailPath);
+        const mapped = mapStream(raw, kind, i, host, detailPath, cookies.header || undefined);
         if (mapped) streams.push(mapped);
       });
     }
@@ -224,9 +255,10 @@ async function playFromHost(
   const deduped = [...new Map(streams.map((st) => [st.url, st])).values()]
     .sort((a, b) => (a.resolution || 0) - (b.resolution || 0));
   outcome.streams = deduped.length;
+  outcome.cookies = cookieNames.size ? [...cookieNames].join(',') : 'none';
   if (!deduped.length) return { data: null, outcome };
   const subs = [...new Map(subtitles.map((sub) => [sub.url, sub])).values()];
-  return { data: { streams: deduped, subtitles: subs }, outcome };
+  return { data: { streams: deduped, subtitles: subs, maxResolution: maxResolution || undefined, cookieNames: [...cookieNames] }, outcome };
 }
 
 async function resolveAcrossHosts(
