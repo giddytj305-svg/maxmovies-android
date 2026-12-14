@@ -76,3 +76,49 @@ export async function fetchSubtitleText(url: string): Promise<string> {
   }
   throw lastError instanceof Error ? lastError : new Error('Subtitle download failed');
 }
+
+// Per-stream CDN headers (2026-12-14, Money Heist diagnostics: direct
+// streams resolve via moviebox.ph but every CDN file request 429s).
+// Direct play stream items carry signCookie/signHeaderKey fields — EMPTY
+// strings in live probes, and server playback streams have no such fields
+// at all — so they cannot be the missing piece for these titles, but when
+// a provider does populate them they must ride along on the file request:
+//   signCookie    -> Cookie: <value>            (already name=value form)
+//   signHeaderKey -> "Name=value" split on first =, or a bare header name
+//                    whose value is the URL's ?sign= parameter.
+// Additionally the CDN file request now carries the same identity as the
+// web player that unlocked the streams: detail-page Referer + desktop
+// Chrome UA + Origin of the resolving host. All header variants still
+// 429 from a datacenter IP, so this is defensive, phone-verified next.
+export const CDN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
+
+export function signFieldHeaders(raw: any, url: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const cookie = typeof raw?.signCookie === 'string' ? raw.signCookie.trim() : '';
+  if (cookie) headers.Cookie = cookie;
+  const shk = typeof raw?.signHeaderKey === 'string' ? raw.signHeaderKey.trim() : '';
+  if (shk) {
+    const eq = shk.indexOf('=');
+    if (eq > 0 && shk.length < 500) headers[shk.slice(0, eq).trim()] = shk.slice(eq + 1).trim();
+    else if (/^[A-Za-z0-9\-_]+$/.test(shk)) {
+      const sign = url.match(/[?&]sign=([^&]+)/)?.[1];
+      if (sign) { try { headers[shk] = decodeURIComponent(sign); } catch { headers[shk] = sign; } }
+    }
+  }
+  return headers;
+}
+
+export function cdnHeaders(host: string, detailPath: string, raw?: any, url = ''): Record<string, string> {
+  return {
+    'User-Agent': CDN_UA,
+    Origin: `https://${host}`,
+    Referer: `https://${host}/movies/detail/${detailPath.replace(/^\/+/, '')}`,
+    ...signFieldHeaders(raw, url),
+  };
+}
+
+// Merge per-stream headers with any |header suffix headers (suffix wins).
+export function mergedStreamHeaders(stream: { url: string; headers?: Record<string, string> }): Record<string, string> | undefined {
+  const merged = { ...(stream.headers ?? {}), ...(parseMediaUrl(stream.url).headers ?? {}) };
+  return Object.keys(merged).length ? merged : undefined;
+}

@@ -249,3 +249,18 @@ bootstrap http status and x-user/set-cookie presence. Next diagnostics:
 expect moviebox.ph play hasResource true streams>=1 and direct attempt in
 player; if direct stream then 429s at CDN, that is a separate CDN/IP
 issue and the attempt line will show it.
+
+## CDN file-request headers (Money Heist diagnostics, 2026-12-14)
+Direct streams resolved (5 via moviebox.ph) but every direct+server CDN
+attempt returned HTTP 429. Probe of direct play items: signCookie and
+signHeaderKey are present but EMPTY strings; server playback streams have
+no such fields. Range-GET variants from datacenter (no headers, detail
+Referer, root Referer, Origin+Referer, desktop/mobile/ExoPlayer/no UA,
+Cookie token) all returned 429, so datacenter cannot discriminate.
+Implemented defensively: per-stream `headers` on StreamSource — detail-page
+Referer + Origin + desktop Chrome UA of the resolving host, Cookie from
+signCookie and header from signHeaderKey when populated (bare name takes
+the URL ?sign= value) — merged with |header suffix headers (suffix wins)
+in player and downloads. Diagnostics attempt lines now list header names
+sent, e.g. hdr[User-Agent,Origin,Referer]. If phone still 429s with those
+headers, CDN rejection is IP/account-level and needs developer guidance.

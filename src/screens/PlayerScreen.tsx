@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
 import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
-import { fetchSubtitleText, parseMediaUrl } from '../api/media';
+import { fetchSubtitleText, mergedStreamHeaders, parseMediaUrl } from '../api/media';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
 import { store } from '../storage/store';
@@ -47,7 +47,8 @@ function fmtTime(sec: number): string {
 // suspect). useCaching off for signed URLs so the cache layer cannot issue
 // duplicate CDN requests. See src/api/media.ts.
 function sourceFor(stream: StreamSource) {
-  const { uri, headers } = parseMediaUrl(stream.url);
+  const { uri } = parseMediaUrl(stream.url);
+  const headers = mergedStreamHeaders(stream);
   const isHls = /hls/i.test(stream.format || '') || /\.m3u8(\?|$)/i.test(uri);
   const isDash = /dash/i.test(stream.format || '') || /\.mpd(\?|$)/i.test(uri);
   // contentType omitted for progressive MP4: 'auto' can send ExoPlayer
@@ -220,7 +221,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     const status = httpStatusOf(error);
     const raw = errorTextOf(error).slice(0, 180);
     const attemptLine = currentStream
-      ? `${currentStream.origin ?? '?'} ${currentStream.label || currentStream.format} ${hostOf(currentStream.url)} -> ${status ? `HTTP ${status}` : isHttpRejection(error) ? 'HTTP rejection (no code in error)' : 'error'}${raw ? ` (${raw})` : ''}`
+      ? `${currentStream.origin ?? '?'} ${currentStream.label || currentStream.format} ${hostOf(currentStream.url)} hdr[${Object.keys(mergedStreamHeaders(currentStream) ?? {}).join(',') || 'none'}] -> ${status ? `HTTP ${status}` : isHttpRejection(error) ? 'HTTP rejection (no code in error)' : 'error'}${raw ? ` (${raw})` : ''}`
       : `error (${raw})`;
     setAttempts((prev) => (prev.includes(attemptLine) ? prev : [...prev, attemptLine]));
     const next = list.findIndex((st, i) => i !== sourceIdxRef.current && !triedRef.current.has(st.url));

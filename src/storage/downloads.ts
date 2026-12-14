@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system';
 import { playbackService } from '../api/playbackService';
 import { directPlayback } from '../api/movieboxDirect';
-import { parseMediaUrl } from '../api/media';
+import { mergedStreamHeaders, parseMediaUrl } from '../api/media';
 import { store } from './store';
 import type { DownloadRecord, StreamSource, TitleDetail } from '../types';
 
@@ -48,7 +48,7 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
   emit();
   const attempt = (stream: StreamSource, allowDirectRetry: boolean) => {
     const parsed = parseMediaUrl(stream.url); // same |header suffix headers as playback
-    const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: parsed.headers }, (p) => {
+    const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: mergedStreamHeaders(stream) }, (p) => {
       const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
       update(key, { progress, sizeBytes: p.totalBytesExpectedToWrite || stream.size || 0 });
     });

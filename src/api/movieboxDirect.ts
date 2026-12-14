@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { PlaybackData, StreamSource, SubtitleTrack } from '../types';
+import { cdnHeaders } from './media';
 
 // Phone-direct MovieBox provider playback resolution.
 //
@@ -150,7 +151,7 @@ const num = (v: unknown): number => {
   return isFinite(n) ? n : 0;
 };
 
-function mapStream(raw: any, kind: string, i: number): StreamSource | null {
+function mapStream(raw: any, kind: string, i: number, host: string, detailPath: string): StreamSource | null {
   if (!raw || typeof raw !== 'object') return null;
   const url = str(raw.url) || str(raw.link) || str(raw.playUrl) || str(raw.src);
   if (!/^https?:\/\//i.test(url)) return null;
@@ -163,6 +164,7 @@ function mapStream(raw: any, kind: string, i: number): StreamSource | null {
     format,
     resolution,
     size: num(raw.size) || num(raw.fileSize) || num(raw.bytes),
+    headers: cdnHeaders(host, detailPath, raw, url),
   };
 }
 
@@ -210,7 +212,7 @@ async function playFromHost(
     for (const kind of ['streams', 'downloads', 'hls', 'dash']) {
       const arr = Array.isArray(d.data[kind]) ? d.data[kind] : [];
       arr.forEach((raw: any, i: number) => {
-        const mapped = mapStream(raw, kind, i);
+        const mapped = mapStream(raw, kind, i, host, detailPath);
         if (mapped) streams.push(mapped);
       });
     }
