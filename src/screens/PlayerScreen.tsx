@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, PanResponder } from 'react-native';
+import { View, Text, Pressable, StyleSheet, PanResponder, Share, ScrollView } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { playbackService } from '../api/playbackService';
-import { directPlayback } from '../api/movieboxDirect';
+import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
 import { fetchSubtitleText, parseMediaUrl } from '../api/media';
 import { useTheme } from '../context/ThemeContext';
 import { ErrorState, Loading } from '../components/ui';
@@ -50,19 +50,41 @@ function sourceFor(stream: StreamSource) {
   const { uri, headers } = parseMediaUrl(stream.url);
   const isHls = /hls/i.test(stream.format || '') || /\.m3u8(\?|$)/i.test(uri);
   const isDash = /dash/i.test(stream.format || '') || /\.mpd(\?|$)/i.test(uri);
+  // contentType omitted for progressive MP4: 'auto' can send ExoPlayer
+  // down extractor-sniffing paths; the doc's source shape is
+  // {uri, headers, contentType hls/dash/auto, useCaching} and undefined
+  // is expo-video's own default inference from the URL.
   return {
     uri,
     ...(headers ? { headers } : {}),
-    contentType: (isHls ? 'hls' : isDash ? 'dash' : 'auto') as 'hls' | 'dash' | 'auto',
+    ...(isHls ? { contentType: 'hls' as const } : isDash ? { contentType: 'dash' as const } : {}),
     useCaching: false,
   };
 }
 function hostOf(url: string): string {
   try { return new URL(parseMediaUrl(url).uri).hostname; } catch { return 'unknown host'; }
 }
-function httpStatusOf(message?: string): string | null {
-  const m = message?.match(/\b(4\d\d|5\d\d)\b/);
-  return m ? m[1] : null;
+// expo-video/ExoPlayer error text is NOT reliable for status codes: it may
+// say "Response code: 429", "HTTP 429", or only ERROR_CODE_IO_BAD_HTTP_STATUS
+// with no number at all. Previous code required a literal 429 in the text
+// before triggering the direct fallback — a likely reason it never fired.
+// Extract from message/code/name, and treat BAD_HTTP_STATUS as an HTTP
+// rejection even when the numeric status is unknown.
+function errorTextOf(error: any): string {
+  if (!error) return '';
+  if (typeof error === 'string') return error;
+  return [error.message, error.code, error.name, error.cause?.message]
+    .filter(Boolean).map(String).join(' | ');
+}
+function httpStatusOf(error: any): string | null {
+  const text = errorTextOf(error);
+  const explicit = text.match(/(?:response code|http(?: status)?|status code)[:\s]*(4\d\d|5\d\d)/i);
+  if (explicit) return explicit[1];
+  const bare = text.match(/\b(429|403|404|410|5\d\d)\b/);
+  return bare ? bare[1] : null;
+}
+function isHttpRejection(error: any): boolean {
+  return !!httpStatusOf(error) || /BAD_HTTP_STATUS|too many requests|rate.?limit/i.test(errorTextOf(error));
 }
 
 class PlayerErrorBoundary extends React.Component<
@@ -102,9 +124,8 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [buffered, setBuffered] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const [direct, setDirect] = useState<{ streams: StreamSource[]; subtitles: SubtitleTrack[] } | null>(null);
   const [statusText, setStatusText] = useState<string | null>(null);
-  const directTriedRef = useRef(false);
+  const [attempts, setAttempts] = useState<string[]>([]);
   const [boundaryKey, setBoundaryKey] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
@@ -124,18 +145,43 @@ export default function PlayerScreen({ route, navigation }: any) {
 
   // Signed stream URLs expire and may be rate-limited on reuse: never cache
   // playback (reference: retry 2, always refetch on mount).
+  const needsResolve = !!p.id && !!p.detailPath && !p.directUrl && !p.localUri;
   const playback = useQuery({
     queryKey: ['playback', p.id, season, episode],
     queryFn: () => playbackService.playback(p.id, p.detailPath, season, episode),
-    enabled: !!p.id && !!p.detailPath && !p.directUrl && !p.localUri,
+    enabled: needsResolve,
     staleTime: 0, gcTime: 0, refetchOnMount: 'always', retry: 2,
   });
+  // Phone-direct FIRST (parallel with server): server-issued signed URLs
+  // consistently 429 for Max on Wi-Fi and mobile data, so direct streams
+  // are the preferred pool and server streams only the fallback pool.
+  // Only the chosen pool's first source is loaded into the player, so
+  // resolving both costs no extra CDN media requests.
+  const directQuery = useQuery({
+    queryKey: ['direct-playback', p.id, season, episode],
+    queryFn: () => directPlaybackWithDiagnostics(p.id, p.detailPath, season, episode),
+    enabled: needsResolve,
+    staleTime: 0, gcTime: 0, refetchOnMount: 'always', retry: 0,
+  });
+  const direct = directQuery.data?.data ?? null;
+  // Wait for direct to settle before loading any server source (server
+  // sources are the known-429 pool); load direct as soon as it lands.
+  const resolutionReady = !needsResolve || directQuery.isFetched;
 
   const streams: StreamSource[] = useMemo(() => {
     let list: StreamSource[] = [];
     if (p.localUri) list = [{ id: 'local', url: p.localUri, label: 'Offline', format: 'MP4', resolution: 0, size: 0 }];
     else if (p.directUrl) list = [{ id: 'direct', url: p.directUrl, label: 'Stream', format: String(p.directUrl).includes('.m3u8') ? 'HLS' : 'MP4', resolution: 0, size: 0 }];
-    else list = [...(direct?.streams ?? playback.data?.streams ?? [])].sort((a, b) => Math.abs((a.resolution || 0) - 720) - Math.abs((b.resolution || 0) - 720));
+    else {
+      const byQuality = (a: StreamSource, b: StreamSource) =>
+        Math.abs((a.resolution || 0) - 720) - Math.abs((b.resolution || 0) - 720);
+      const directPool = [...(direct?.streams ?? [])].sort(byQuality)
+        .map((st) => ({ ...st, origin: 'direct' as const }));
+      const serverPool = [...(playback.data?.streams ?? [])].sort(byQuality)
+        .map((st) => ({ ...st, origin: 'server' as const }));
+      // Direct pool first, server pool as failover; dedupe identical URLs.
+      list = [...new Map([...directPool, ...serverPool].map((st) => [st.url, st])).values()];
+    }
     return list.filter((s) => isPlayableUrl(s?.url));
   }, [playback.data, direct, p.directUrl, p.localUri]);
 
@@ -154,61 +200,51 @@ export default function PlayerScreen({ route, navigation }: any) {
   });
 
   const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // 429 fallback: resolve playback phone-direct so the signed URL is issued
-  // to the phone IP instead of the Cinemax server IP (see movieboxDirect.ts).
-  const tryDirect = useCallback(async (message?: string, diag = ''): Promise<boolean> => {
-    if (directTriedRef.current || !p.id || !p.detailPath || p.directUrl || p.localUri) return false;
-    directTriedRef.current = true;
-    setStatusText('Trying direct connection…');
-    try {
-      const result = await directPlayback(p.id, p.detailPath, season, episode);
-      if (result?.streams.length) {
-        triedRef.current.clear();
-        loadedUrlRef.current = null;
-        setFailed(null);
-        setSourceIdx(0);
-        setDirect(result);
-        setStatusText(null);
-        return true;
-      }
-    } catch { /* fall through to error */ }
-    setStatusText(null);
-    setFailed(
-      'The stream server is rate-limiting requests (HTTP 429), and a direct connection could not resolve a playable source either. Wait a minute, then tap Retry.' + diag,
-    );
-    return false;
+  const diagnosticsText = useCallback((finalLine?: string) => {
+    const hosts = (directQuery.data?.diagnostics ?? [])
+      .map((d) => `${d.host}: token ${d.token}, play ${d.play}, download ${d.download}, streams ${d.streams}${d.hasResource === false ? ', hasResource false' : ''}`)
+      .join('\n');
+    return [
+      `Title: ${p.title ?? ''} S${season}E${episode}`,
+      `Direct streams: ${direct?.streams.length ?? 0} | Server streams: ${playback.data?.streams.length ?? 0}`,
+      hosts ? `Direct hosts:\n${hosts}` : 'Direct hosts: not resolved',
+      attempts.length ? `Attempts:\n${attempts.join('\n')}` : 'Attempts: none',
+      finalLine ?? '',
+    ].filter(Boolean).join('\n');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.id, p.detailPath, season, episode]);
-  const advanceOrFail = useCallback((message?: string) => {
+  }, [directQuery.data, direct, playback.data, attempts, season, episode]);
+
+  const advanceOrFail = useCallback((error: any) => {
     const list = streamsRef.current;
     const currentStream = list[sourceIdxRef.current];
-    const status = httpStatusOf(message);
-    const diag = currentStream
-      ? ` [${status ? `HTTP ${status} • ` : ''}${hostOf(currentStream.url)} • ${currentStream.label || currentStream.format}]`
-      : '';
-    const next = list.findIndex((s, i) => i !== sourceIdxRef.current && !triedRef.current.has(s.url));
-    // Backoff before hitting the CDN again: instant source-hopping after a
-    // 429 makes rate-limiting worse. Cap is inherent (each URL tried once).
-    if (next >= 0 && triedRef.current.size < 4) {
+    const status = httpStatusOf(error);
+    const raw = errorTextOf(error).slice(0, 180);
+    const attemptLine = currentStream
+      ? `${currentStream.origin ?? '?'} ${currentStream.label || currentStream.format} ${hostOf(currentStream.url)} -> ${status ? `HTTP ${status}` : isHttpRejection(error) ? 'HTTP rejection (no code in error)' : 'error'}${raw ? ` (${raw})` : ''}`
+      : `error (${raw})`;
+    setAttempts((prev) => (prev.includes(attemptLine) ? prev : [...prev, attemptLine]));
+    const next = list.findIndex((st, i) => i !== sourceIdxRef.current && !triedRef.current.has(st.url));
+    // Backoff before hitting the CDN again; each URL tried once, failover
+    // crosses from the direct pool into the server pool automatically.
+    if (next >= 0 && triedRef.current.size < 6) {
+      const nextStream = list[next];
+      setStatusText(nextStream.origin !== currentStream?.origin
+        ? 'Trying another connection…' : 'Trying another source…');
       if (failTimer.current) clearTimeout(failTimer.current);
-      failTimer.current = setTimeout(() => setSourceIdx(next), status === '429' ? 4000 : 1500);
-    } else if (status === '429' && !directTriedRef.current) {
-      if (failTimer.current) clearTimeout(failTimer.current);
-      failTimer.current = setTimeout(() => { void tryDirect(message, diag); }, 4000);
-      setStatusText('Stream server busy (429). Trying direct connection…');
+      failTimer.current = setTimeout(() => { setStatusText(null); setSourceIdx(next); },
+        status === '429' || isHttpRejection(error) ? 4000 : 1500);
     } else {
-      setFailed(
-        (status === '429'
-          ? 'The stream server is rate-limiting requests (HTTP 429). Wait a minute, then tap Retry — repeated tapping makes it worse.'
-          : message || 'This source could not be played. It may have expired or the server rejected the request.') + diag,
-      );
+      setStatusText(null);
+      setFailed(status === '429' || isHttpRejection(error)
+        ? 'The stream server rejected the request (rate-limit / HTTP error) on every source, direct and server. Wait a minute, then tap Retry — repeated tapping makes it worse.'
+        : raw || 'This source could not be played. It may have expired or the server rejected the request.');
     }
-  }, [tryDirect]);
+  }, []);
 
   // Load / switch source on the single player instance.
   useEffect(() => {
     const url = current?.url;
-    if (!current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
+    if (!resolutionReady || !current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
     loadedUrlRef.current = url;
     triedRef.current.add(url);
     resumed.current = false;
@@ -221,7 +257,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     try { player.playbackRate = speed; } catch { /* ignore */ }
     try { player.play(); } catch { /* statusChange will surface real errors */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.url]);
+  }, [current?.url, resolutionReady]);
 
   useEffect(() => {
     ScreenOrientation.unlockAsync().catch(() => {});
@@ -265,7 +301,7 @@ export default function PlayerScreen({ route, navigation }: any) {
             }
           }
         }
-        if (status === 'error') advanceOrFail(error?.message);
+        if (status === 'error') advanceOrFail(error);
       });
     } catch { /* listener unavailable */ }
     try {
@@ -360,25 +396,41 @@ export default function PlayerScreen({ route, navigation }: any) {
   const progressRatio = duration ? Math.max(0, Math.min(1, displaySec / duration)) : 0;
   const bufferedRatio = duration ? Math.max(0, Math.min(1, buffered / duration)) : 0;
   const subtitles = direct?.subtitles.length ? direct.subtitles : (playback.data?.subtitles ?? []);
-  useEffect(() => {
-    if (!playback.isLoading && !playback.isError && playback.data && !playback.data.streams?.length && !direct) {
-      void tryDirect();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playback.isLoading, playback.data]);
-
-  if (playback.isLoading) return <View style={{ flex: 1, backgroundColor: '#000' }}><Loading label="Resolving stream…" /></View>;
-  if (playback.isError) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
-    <ErrorState message="Could not resolve playback for this title." onRetry={() => playback.refetch()} /></View>;
-  if (!streams.length) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
-    {statusText ? <Loading label={statusText} /> :
-    <ErrorState message="No playable source was returned for this title." onRetry={() => { directTriedRef.current = false; playback.refetch(); }} />}</View>;
-  if (failed) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
-    <ErrorState message={failed} onRetry={() => {
-      setFailed(null); triedRef.current.clear(); loadedUrlRef.current = null;
-      directTriedRef.current = false; setDirect(null);
-      setSourceIdx(0); setBoundaryKey((k) => k + 1); playback.refetch();
-    }} /></View>;
+  const retryAll = () => {
+    setFailed(null); setAttempts([]); triedRef.current.clear(); loadedUrlRef.current = null;
+    setSourceIdx(0); setBoundaryKey((k) => k + 1);
+    playback.refetch(); directQuery.refetch();
+  };
+  if (needsResolve && !resolutionReady) return <View style={{ flex: 1, backgroundColor: '#000' }}>
+    <Loading label="Resolving direct connection…" /></View>;
+  if (needsResolve && playback.isLoading && !direct?.streams.length) return <View style={{ flex: 1, backgroundColor: '#000' }}>
+    <Loading label="Resolving stream…" /></View>;
+  if (!streams.length) return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 32 }}>
+        <ErrorState message="No playable source was returned for this title (direct or server)." onRetry={retryAll} />
+        <Text selectable style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 24, marginTop: 8 }}>
+          {diagnosticsText()}
+        </Text>
+        <Pressable onPress={() => Share.share({ message: diagnosticsText() }).catch(() => {})}
+          style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
+          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Share diagnostics</Text>
+        </Pressable>
+      </ScrollView>
+    </View>);
+  if (failed) return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 32 }}>
+        <ErrorState message={failed} onRetry={retryAll} />
+        <Text selectable style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 24, marginTop: 8 }}>
+          {diagnosticsText()}
+        </Text>
+        <Pressable onPress={() => Share.share({ message: diagnosticsText() }).catch(() => {})}
+          style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
+          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Share diagnostics</Text>
+        </Pressable>
+      </ScrollView>
+    </View>);
 
   const menuButton = (icon: string, label: string, target: Exclude<Menu, null>) => (
     <Pressable hitSlop={8} onPress={() => { setMenu(menu === target ? null : target); setControlsVisible(true); }}
@@ -505,7 +557,7 @@ export default function PlayerScreen({ route, navigation }: any) {
                     onPress={() => { setSourceIdx(i); setFailed(null); setMenu(null); showControls(); }}
                     style={[styles.chip, { backgroundColor: i === sourceIdx ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
                     <Text style={{ color: '#fff', fontWeight: '700' }}>
-                      {s.label || s.format}{s.size ? ` • ${(s.size / 1048576).toFixed(0)} MB` : ''}
+                      {s.label || s.format}{s.origin ? ` • ${s.origin}` : ''}{s.size ? ` • ${(s.size / 1048576).toFixed(0)} MB` : ''}
                     </Text>
                   </Pressable>
                 )) : menu === 'subtitles' ? (

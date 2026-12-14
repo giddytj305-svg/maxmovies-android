@@ -29,7 +29,11 @@ import type { PlaybackData, StreamSource, SubtitleTrack } from '../types';
 //   only accepts items with a real http(s) URL. On a Kenyan phone IP the
 //   same requests are expected to return streams (reference app behaviour).
 //
-// Server playback stays primary; this is the 429/no-stream fallback.
+// Player resolves this FIRST (in parallel with server playback) since
+// server-issued signed URLs consistently 429 for Max (2026-12-14, Wi-Fi
+// and mobile data); server streams are the fallback pool. Diagnostics
+// per host are returned so the error screen can show exactly what each
+// provider host answered on the phone.
 
 const BFF = 'https://h5-api.aoneroom.com/wefeed-h5api-bff';
 const HOSTS = ['123movienow.cc', 'moviebox.ph', 'movie-box.co', 'moviebox.net', 'filmboom.top'];
@@ -64,9 +68,22 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs = 6000): Prom
   }
 }
 
-async function tokenFor(host: string): Promise<string | null> {
+export interface DirectHostOutcome {
+  host: string;
+  token: string;        // 'ok' | 'http <status>' | 'code <n>' | 'no x-user header' | 'timeout/error'
+  play: string;         // 'http <status>/code <n>' | 'timeout/error' | '-'
+  download: string;
+  streams: number;
+  hasResource?: boolean;
+}
+export interface DirectPlaybackResult {
+  data: PlaybackData | null;
+  diagnostics: DirectHostOutcome[];
+}
+
+async function tokenFor(host: string): Promise<{ token: string | null; outcome: string }> {
   const cached = tokenCache.get(host);
-  if (cached && cached.exp > Date.now() + 60_000) return cached.token;
+  if (cached && cached.exp > Date.now() + 60_000) return { token: cached.token, outcome: 'ok (cached)' };
   try {
     const { status, headers, data } = await fetchJson(`${BFF}/subject/search-suggest`, {
       method: 'POST',
@@ -74,7 +91,9 @@ async function tokenFor(host: string): Promise<string | null> {
       body: JSON.stringify({ keyword: 'a' }),
     });
     const token = headers.get('x-user');
-    if (status !== 200 || data?.code !== 0 || !token) return null;
+    if (status !== 200) return { token: null, outcome: `http ${status}` };
+    if (data?.code !== 0) return { token: null, outcome: `code ${data?.code ?? '?'}` };
+    if (!token) return { token: null, outcome: 'no x-user header' };
     // JWT payload exp (seconds) when parseable; else cache 30 minutes.
     let exp = Date.now() + 30 * 60_000;
     try {
@@ -83,9 +102,9 @@ async function tokenFor(host: string): Promise<string | null> {
       if (json?.exp) exp = json.exp * 1000;
     } catch { /* keep default */ }
     tokenCache.set(host, { token, exp });
-    return token;
-  } catch {
-    return null;
+    return { token, outcome: 'ok' };
+  } catch (e: any) {
+    return { token: null, outcome: e?.name === 'AbortError' ? 'timeout' : 'network error' };
   }
 }
 
@@ -121,9 +140,11 @@ function mapSubtitle(raw: any): SubtitleTrack | null {
 
 async function playFromHost(
   host: string, subjectId: string, detailPath: string, season: number, episode: number,
-): Promise<PlaybackData | null> {
-  const token = await tokenFor(host);
-  if (!token) return null;
+): Promise<{ data: PlaybackData | null; outcome: DirectHostOutcome }> {
+  const outcome: DirectHostOutcome = { host, token: '-', play: '-', download: '-', streams: 0 };
+  const { token, outcome: tokenOutcome } = await tokenFor(host);
+  outcome.token = tokenOutcome;
+  if (!token) return { data: null, outcome };
   const qs = new URLSearchParams({
     subjectId, se: String(season), ep: String(episode), detailPath,
   }).toString();
@@ -134,52 +155,82 @@ async function playFromHost(
   ]);
   const streams: StreamSource[] = [];
   const subtitles: SubtitleTrack[] = [];
-  const collect = (res: PromiseSettledResult<any>) => {
-    if (res.status !== 'fulfilled') return;
+  const collect = (res: PromiseSettledResult<any>, field: 'play' | 'download') => {
+    if (res.status !== 'fulfilled') {
+      outcome[field] = res.reason?.name === 'AbortError' ? 'timeout' : 'network error';
+      return;
+    }
     const d = res.value?.data;
+    outcome[field] = `http ${res.value?.status}/code ${d?.code ?? '?'}`;
+    if (typeof d?.data?.hasResource === 'boolean') outcome.hasResource = d.data.hasResource;
     if (res.value?.status !== 200 || d?.code !== 0 || !d?.data) return;
     for (const kind of ['streams', 'downloads', 'hls', 'dash']) {
       const arr = Array.isArray(d.data[kind]) ? d.data[kind] : [];
       arr.forEach((raw: any, i: number) => {
-        const s = mapStream(raw, kind, i);
-        if (s) streams.push(s);
+        const mapped = mapStream(raw, kind, i);
+        if (mapped) streams.push(mapped);
       });
     }
     const caps = Array.isArray(d.data.captions) ? d.data.captions : [];
-    caps.forEach((raw: any) => { const s = mapSubtitle(raw); if (s) subtitles.push(s); });
+    caps.forEach((raw: any) => { const sub = mapSubtitle(raw); if (sub) subtitles.push(sub); });
   };
-  collect(play);
-  collect(download);
-  if (!streams.length) return null;
-  const deduped = [...new Map(streams.map((s) => [s.url, s])).values()]
+  collect(play, 'play');
+  collect(download, 'download');
+  const deduped = [...new Map(streams.map((st) => [st.url, st])).values()]
     .sort((a, b) => (a.resolution || 0) - (b.resolution || 0));
-  const subs = [...new Map(subtitles.map((s) => [s.url, s])).values()];
-  return { streams: deduped, subtitles: subs };
+  outcome.streams = deduped.length;
+  if (!deduped.length) return { data: null, outcome };
+  const subs = [...new Map(subtitles.map((sub) => [sub.url, sub])).values()];
+  return { data: { streams: deduped, subtitles: subs }, outcome };
 }
 
-export async function directPlayback(
-  subjectId: string, detailPath: string, season = 0, episode = 0,
+async function resolveAcrossHosts(
+  ordered: string[], subjectId: string, detailPath: string, season: number, episode: number,
+  diagnostics: DirectHostOutcome[],
 ): Promise<PlaybackData | null> {
-  if (!subjectId) return null;
+  // Reference order: last-good/first host alone, remaining hosts in
+  // parallel if it is empty (sequential all-hosts could take 60s+).
+  const [first, ...rest] = ordered;
+  const firstResult = await playFromHost(first, subjectId, detailPath, season, episode)
+    .catch(() => ({ data: null, outcome: { host: first, token: 'error', play: '-', download: '-', streams: 0 } as DirectHostOutcome }));
+  diagnostics.push(firstResult.outcome);
+  if (firstResult.data?.streams.length) {
+    AsyncStorage.setItem(LAST_GOOD_KEY, first).catch(() => {});
+    return firstResult.data;
+  }
+  const results = await Promise.all(rest.map((host) =>
+    playFromHost(host, subjectId, detailPath, season, episode)
+      .catch(() => ({ data: null, outcome: { host, token: 'error', play: '-', download: '-', streams: 0 } as DirectHostOutcome }))));
+  results.forEach((r) => diagnostics.push(r.outcome));
+  const winnerIdx = results.findIndex((r) => r.data?.streams.length);
+  if (winnerIdx >= 0) {
+    AsyncStorage.setItem(LAST_GOOD_KEY, rest[winnerIdx]).catch(() => {});
+    return results[winnerIdx].data;
+  }
+  return null;
+}
+
+export async function directPlaybackWithDiagnostics(
+  subjectId: string, detailPath: string, season = 0, episode = 0,
+): Promise<DirectPlaybackResult> {
+  const diagnostics: DirectHostOutcome[] = [];
+  if (!subjectId) return { data: null, diagnostics };
   let ordered = HOSTS;
   try {
     const last = await AsyncStorage.getItem(LAST_GOOD_KEY);
     if (last && HOSTS.includes(last)) ordered = [last, ...HOSTS.filter((h) => h !== last)];
   } catch { /* ignore */ }
-  for (const host of ordered) {
-    const result = await playFromHost(host, subjectId, detailPath, season, episode).catch(() => null);
-    if (result?.streams.length) {
-      AsyncStorage.setItem(LAST_GOOD_KEY, host).catch(() => {});
-      return result;
-    }
-    // Reference fallback: season/episode 0/0 when the specific episode is empty.
-    if (season !== 0 || episode !== 0) {
-      const fallback = await playFromHost(host, subjectId, detailPath, 0, 0).catch(() => null);
-      if (fallback?.streams.length) {
-        AsyncStorage.setItem(LAST_GOOD_KEY, host).catch(() => {});
-        return fallback;
-      }
-    }
+  let data = await resolveAcrossHosts(ordered, subjectId, detailPath, season, episode, diagnostics);
+  // Reference fallback: season/episode 0/0 when the specific episode is empty.
+  if (!data?.streams.length && (season !== 0 || episode !== 0)) {
+    data = await resolveAcrossHosts(ordered, subjectId, detailPath, 0, 0, diagnostics);
   }
-  return null;
+  return { data, diagnostics };
+}
+
+export async function directPlayback(
+  subjectId: string, detailPath: string, season = 0, episode = 0,
+): Promise<PlaybackData | null> {
+  const { data } = await directPlaybackWithDiagnostics(subjectId, detailPath, season, episode);
+  return data;
 }

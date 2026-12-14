@@ -13,7 +13,7 @@ export interface TitleDetail extends Title {
   trailerUrl: string; genres: string[]; cast: CastMember[];
   seasons: Season[]; episodes: Record<string, unknown>; related: Title[];
 }
-export interface StreamSource { id: string; url: string; label: string; format: string; resolution: number; size: number }
+export interface StreamSource { id: string; url: string; label: string; format: string; resolution: number; size: number; origin?: 'direct' | 'server' | 'local' }
 export interface SubtitleTrack { url: string; code: string; language: string }
 export interface PlaybackData { streams: StreamSource[]; subtitles: SubtitleTrack[] }
 export interface LiveChannel { id: string; name: string; url: string; kind: string }

@@ -198,3 +198,22 @@ season/episode 0/0 fallback, streams merged/deduped/sorted ascending,
 allowed hosts returned empty streams (hasResource:false; 123movienow.cc and
 filmboom.top 403 "invalid region"), so stream item fields are mapped
 defensively by alias and only real URLs are accepted. Phone retest decides.
+
+## Direct-first resolution + diagnostics (429 on Wi-Fi and data, 2026-12-14)
+Max still got 429 with the phone-direct fallback build on both Wi-Fi and
+mobile data. Bugs found in the fallback: (1) it only triggered when the
+expo-video error text literally contained "429" — ExoPlayer may report
+only ERROR_CODE_IO_BAD_HTTP_STATUS with no number, so the fallback could
+silently never fire; error extraction now reads message/code/name/cause,
+recognises "Response code: 429" and BAD_HTTP_STATUS, and failover no
+longer depends on status detection. (2) Provider hosts were tried fully
+sequentially (60s+ worst case); now last-good/first host, remaining hosts
+in parallel. Resolution order flipped: phone-direct and server playback
+resolve in parallel, direct streams are the preferred pool, server
+streams the failover pool (quality menu labels origin); no server source
+loads before direct settles, so no double CDN load. contentType is now
+omitted for progressive MP4 (only hls/dash set explicitly), headers only
+from |header suffix, useCaching false. Error/no-source screens show a
+selectable diagnostics trace (direct vs server stream counts, per-host
+token/play/download outcomes incl. hasResource, every attempt with
+origin/quality/host/status/raw error) with a Share diagnostics button.
