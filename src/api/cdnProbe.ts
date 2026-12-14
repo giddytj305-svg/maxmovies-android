@@ -46,11 +46,13 @@ interface Profile {
   id: string;
   label: string;
   build: (ctx: ProbeContext) => Record<string, string> | null; // null = skip
+  noRange?: boolean;        // full GET, abort after headers (profile q)
 }
 interface ProbeContext {
   host: string;             // resolving provider host, e.g. moviebox.ph
   detailPath: string;
   cookie?: string;          // signCookie / token cookie if the stream carries one
+  token?: string;           // x-user Bearer token that resolved the stream
 }
 
 const detailReferer = (ctx: ProbeContext) =>
@@ -78,6 +80,33 @@ const PROFILES: Profile[] = [
   { id: 'h-accept', label: 'Accept */*+desktop UA', build: () => ({
       'User-Agent': CDN_UA, Accept: '*/*' }) },
   { id: 'i-cookie', label: 'Cookie only', build: (c) => (c.cookie ? { Cookie: c.cookie } : null) },
+  // Token-as-header family (2026-12-14 late: VPN also 429 with cookie
+  // sent, so the missing piece may be the x-user token presented as a
+  // header to the CDN, as the BFF itself requires it that way).
+  { id: 'k-xuser', label: 'x-user token+identity', build: (c) => (c.token ? {
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c), 'x-user': c.token } : null) },
+  { id: 'l-auth', label: 'Authorization Bearer+identity', build: (c) => (c.token ? {
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c), Authorization: `Bearer ${c.token}` } : null) },
+  { id: 'm-token-header', label: 'token header+identity', build: (c) => (c.token ? {
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c), token: c.token } : null) },
+  { id: 'n-cookie-xuser', label: 'Cookie+x-user+identity', build: (c) => (c.token && c.cookie ? {
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c), Cookie: c.cookie, 'x-user': c.token } : null) },
+  { id: 'o-sec-fetch', label: 'Sec-Fetch video+identity+Cookie', build: (c) => ({
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c),
+      'Sec-Fetch-Dest': 'video', 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Site': 'cross-site',
+      ...(c.cookie ? { Cookie: c.cookie } : {}) }) },
+  // p: same as j but explicitly Range+identity+cookie. NOTE: probeOnce
+  // already sends Range on every profile; RN fetch may strip/override
+  // Range — if p and j differ, Range handling is the variable. Kept as
+  // its own line so diagnostics show it was tested deliberately.
+  { id: 'p-range-identity', label: 'Range+identity+Cookie', build: (c) => (c.cookie ? {
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c), Cookie: c.cookie, Range: 'bytes=0-1023' } : null) },
+  // q: full GET with NO Range header, abort once headers arrive. Some
+  // nginx rate-limit rules key on Range requests (anti-download); a
+  // plain GET is what a browser <video> first request can look like.
+  { id: 'q-no-range', label: 'full GET no Range+identity+Cookie', noRange: true, build: (c) => ({
+      'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c),
+      ...(c.cookie ? { Cookie: c.cookie } : {}) }) },
 ];
 
 export function transformCdnUrl(url: string, form: CdnUrlForm): string {
@@ -87,18 +116,31 @@ export function transformCdnUrl(url: string, form: CdnUrlForm): string {
   return uri;
 }
 
-// Per-stream auth headers (signCookie / signHeaderKey / custom) must ride
-// along regardless of the winning identity profile.
+// Per-stream auth headers (signHeaderKey / custom) ride along regardless
+// of profile. Cookie is profile-controlled (j/i/n/o/p/q include it
+// explicitly) so profiles like a-none stay pure — previously the cookie
+// leaked into every profile, making diagnostics misleading.
 function authHeadersOf(stream: StreamSource): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(stream.headers ?? {})) {
-    if (!/^(user-agent|origin|referer|accept)$/i.test(k)) out[k] = v;
+    if (!/^(user-agent|origin|referer|accept|cookie)$/i.test(k)) out[k] = v;
   }
   return out;
 }
+function cookieOf(stream: StreamSource): string | undefined {
+  for (const [k, v] of Object.entries(stream.headers ?? {})) {
+    if (/^cookie$/i.test(k)) return v;
+  }
+  return undefined;
+}
+function tokenOf(stream: StreamSource): string | undefined {
+  if (stream.authToken) return stream.authToken;
+  const m = (cookieOf(stream) || '').match(/(?:^|;\s*)token=([^;]+)/);
+  return m ? m[1] : undefined;
+}
 
 async function probeOnce(
-  url: string, form: CdnUrlForm, headers: Record<string, string>, timeoutMs = 2500,
+  url: string, form: CdnUrlForm, headers: Record<string, string>, timeoutMs = 2500, noRange = false,
 ): Promise<{ status: number | 'timeout' | 'network'; ok: boolean; note?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -106,9 +148,11 @@ async function probeOnce(
     const res = await fetch(transformCdnUrl(url, form), {
       method: 'GET',
       credentials: 'omit',
-      headers: { ...headers, Range: 'bytes=0-1023' },
+      headers: noRange ? headers : { Range: 'bytes=0-1023', ...headers },
       signal: controller.signal,
     });
+    // Never download the file: headers/status are the whole answer.
+    try { await res.body?.cancel(); } catch { /* ignore */ }
     const type = res.headers.get('content-type') || '';
     // A 200 HTML page is an error page, not video bytes.
     const ok = (res.status === 200 || res.status === 206) && !/text\/html/i.test(type);
@@ -149,17 +193,17 @@ export async function probeCdn(
   const attempts: CdnProbeAttempt[] = [];
   if (!isHakunayUrl(stream.url)) return { winner: null, attempts, fromCache: false };
   const auth = authHeadersOf(stream);
-  const ctx: ProbeContext = { host, detailPath, cookie: auth.Cookie };
+  const ctx: ProbeContext = { host, detailPath, cookie: cookieOf(stream), token: tokenOf(stream) };
   const byId = new Map(PROFILES.map((p) => [p.id, p]));
 
   const tryProfile = async (profile: Profile, form: CdnUrlForm): Promise<CdnWinner | null> => {
     const built = profile.build(ctx);
     if (built === null) {
-      attempts.push({ profile: profile.id, label: `${stream.pool ?? 'play'}-pool ${profile.label}`, urlForm: form, status: 'skipped', ok: false, note: 'no cookie available' });
+      attempts.push({ profile: profile.id, label: `${stream.pool ?? 'play'}-pool ${profile.label}`, urlForm: form, status: 'skipped', ok: false, note: 'no token/cookie available' });
       return null;
     }
     const headers = { ...built, ...auth };
-    const r = await probeOnce(stream.url, form, headers);
+    const r = await probeOnce(stream.url, form, headers, 2500, profile.noRange);
     attempts.push({ profile: profile.id, label: `${stream.pool ?? 'play'}-pool ${profile.label}`, urlForm: form, status: r.status, ok: r.ok, note: r.note });
     return r.ok ? { profile: profile.id, label: profile.label, headers, urlForm: form } : null;
   };
@@ -190,6 +234,9 @@ export async function probeCdn(
   // different IP — worth exactly one probe).
   const altForms: { form: CdnUrlForm; profile: Profile }[] = [
     { form: 'http', profile: byId.get('b-web-identity')! },
+    // Proxy probed 2026-12-14: no headers -> 426, identity headers ->
+    // 403 JSON. Different gate; test proxy WITH identity+cookie on phone.
+    { form: 'proxy', profile: byId.get('j-cookie-identity')! },
     { form: 'proxy', profile: byId.get('a-none')! },
   ];
   for (const { form, profile } of options?.skipAltForms ? [] : altForms) {
@@ -218,13 +265,13 @@ export async function probeCdnPools(
   const hakunay = streams.filter((st) => isHakunayUrl(st.url));
   const playTarget = hakunay.find((st) => st.pool !== 'download') ?? hakunay[0];
   if (!playTarget) return { winner: null, attempts: [], fromCache: false };
-  const deadline = Date.now() + 12000; // hard probe budget so diagnostics appear fast
+  const deadline = Date.now() + 20000; // hard probe budget (17 profiles now) so diagnostics still appear fast
   const first = await probeCdn(playTarget, detailPath, host, { deadline });
   if (first.winner) return first;
   const dlTarget = hakunay.find((st) => st.pool === 'download' && st.url !== playTarget.url);
   if (!dlTarget) return first;
   const second = await probeCdn(dlTarget, detailPath, host,
-    { onlyProfiles: ['a-none', 'b-web-identity', 'j-cookie-identity', 'i-cookie'], skipAltForms: true, deadline });
+    { onlyProfiles: ['a-none', 'j-cookie-identity', 'k-xuser', 'n-cookie-xuser', 'o-sec-fetch', 'q-no-range'], skipAltForms: true, deadline });
   return { winner: second.winner, attempts: [...first.attempts, ...second.attempts], fromCache: false };
 }
 

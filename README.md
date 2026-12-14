@@ -309,3 +309,18 @@ NO automatic re-resolve/refresh loop — on failure the diagnostics screen
 shows immediately (cookie names, probe lines incl. j-cookie-identity,
 attempts with pool/quality/host/headers/cookie-sent/HTTP code) with
 Copy/Share. Retry is manual only and resets the cap.
+
+## Token-header probe profiles k-q (VPN also 429, 2026-12-14 late)
+S.W.A.T. trace: cookie captured+sent, both pools, every profile 429;
+VPN to another country also 429, so IP-only explanation weakened.
+Live URL structure probe (Wednesday): play bcdnxw /{bt|resource}/<36-char
+segment>?sign=<32 hex>&t=<epoch>, download bcdnw same shape, server same
+as play; no |header suffix, signCookie/signHeaderKey empty. t is cached
+issue time (minutes old), nothing transformable. Media-proxy: no headers
+426, identity headers 403 JSON (different gate). api3.aoneroom.com exists
+(istio-envoy 404 on /) but no documented mobile-BFF path/signing known.
+New probe profiles: k x-user token+identity, l Authorization Bearer,
+m token header, n Cookie+x-user, o Sec-Fetch video, p Range+identity+
+Cookie, q full GET no Range. Token carried on StreamSource.authToken
+(names only in diagnostics); probe budget 20s; cookie no longer leaks
+into non-cookie profiles.

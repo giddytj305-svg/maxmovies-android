@@ -152,7 +152,7 @@ const num = (v: unknown): number => {
   return isFinite(n) ? n : 0;
 };
 
-function mapStream(raw: any, kind: string, i: number, host: string, detailPath: string, cookieHeader?: string): StreamSource | null {
+function mapStream(raw: any, kind: string, i: number, host: string, detailPath: string, cookieHeader?: string, authToken?: string | null): StreamSource | null {
   if (!raw || typeof raw !== 'object') return null;
   const url = str(raw.url) || str(raw.link) || str(raw.playUrl) || str(raw.src);
   if (!/^https?:\/\//i.test(url)) return null;
@@ -166,6 +166,9 @@ function mapStream(raw: any, kind: string, i: number, host: string, detailPath: 
     resolution,
     size: num(raw.size) || num(raw.fileSize) || num(raw.bytes),
     pool: kind === 'downloads' ? 'download' : 'play',
+    // x-user Bearer token that resolved this stream, for CDN probe
+    // profiles k-n (token as header). Never shown in diagnostics.
+    authToken: authToken ?? undefined,
     headers: (() => {
       const h = cdnHeaders(host, detailPath, raw, url);
       // Cookies set by the play/download response itself (probed
@@ -243,7 +246,7 @@ async function playFromHost(
     for (const kind of ['streams', 'downloads', 'hls', 'dash']) {
       const arr = Array.isArray(d.data[kind]) ? d.data[kind] : [];
       arr.forEach((raw: any, i: number) => {
-        const mapped = mapStream(raw, kind, i, host, detailPath, cookies.header || undefined);
+        const mapped = mapStream(raw, kind, i, host, detailPath, cookies.header || undefined, token);
         if (mapped) streams.push(mapped);
       });
     }
