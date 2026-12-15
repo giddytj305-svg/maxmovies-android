@@ -20,13 +20,12 @@ async function update(key: string, patch: Partial<DownloadRecord>) {
 
 const pickMp4 = (streams: StreamSource[]): StreamSource | undefined =>
   streams.filter((s) => /mp4/i.test(s.format) || /\.mp4(\?|$)/i.test(s.url))
-    // Download-pool URLs (bcdnw) first: they carry play/download
-    // Set-Cookie headers captured at resolve time.
+    // Download-pool URLs (bcdnw) first, as in the reference.
     .sort((a, b) => (a.pool === 'download' ? 0 : 1) - (b.pool === 'download' ? 0 : 1)
       || (b.resolution || 0) - (a.resolution || 0))[0];
 
 export async function startDownload(detail: TitleDetail, season = 0, episode = 0): Promise<string> {
-  // Phone-direct first: download-pool URLs + captured Set-Cookie headers.
+  // Phone-direct first (Cinemax-exact construction).
   const directFirst = await directPlayback(detail.id, detail.detailPath, season, episode).catch(() => null);
   let direct = directFirst ? pickMp4(directFirst.streams) : undefined;
   if (!direct) {
@@ -56,13 +55,14 @@ export async function startDownload(detail: TitleDetail, season = 0, episode = 0
     let stream = rawStream;
     if (isHakunayUrl(stream.url)) {
       const originHost = (() => {
-        try { return new URL(stream.headers?.Origin || '').hostname; } catch { return 'moviebox.ph'; }
+        try { return new URL(stream.headers?.Origin || '').hostname; } catch { return '123movienow.cc'; }
       })();
-      const outcome = await probeCdn(stream, detail.detailPath, originHost || 'moviebox.ph').catch(() => null);
+      const outcome = await probeCdn(stream, detail.detailPath, originHost || '123movienow.cc').catch(() => null);
       if (outcome?.winner) stream = applyCdnWinner(stream, outcome.winner);
     }
     const parsed = parseMediaUrl(stream.url); // same |header suffix headers as playback
-    const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: mergedStreamHeaders(stream) }, (p) => {
+    const downloadHeaders = { ...(mergedStreamHeaders(stream) ?? {}), Accept: '*/*' };
+    const task = FileSystem.createDownloadResumable(parsed.uri, fileUri, { headers: downloadHeaders }, (p) => {
       const progress = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : 0;
       update(key, { progress, sizeBytes: p.totalBytesExpectedToWrite || stream.size || 0 });
     });

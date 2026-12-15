@@ -10,14 +10,11 @@ import { API_BASE_URL } from '../config';
 //   URL is before the first |, suffix split on both & and |, pairs split on
 //   the first = only, keys case-insensitive.
 //
-// 429 investigation 2026-12-14: live moviebox.playback probe (2 movies +
-// 1 episode) returned streams {id,label,format,resolution,size,url} on
-// bcdnxw.hakunaymatata.com, signed ?sign=&t=, NO |header suffix and NO
-// headers field. So the reference app sends no custom headers for these
-// streams. Our previous invented browser User-Agent + Referer pointing at
-// the Cinemax server domain was therefore wrong and a prime suspect for
-// CDN anti-hotlink/rate-limit 429s on the phone. Removed: headers now come
-// only from a |header suffix when the provider actually supplies one.
+// 429 investigation: streams carry no |header suffix and no headers
+// field. The reference source (recovered 2026-12-15) shows the player
+// still sends a fixed identity — Referer https://123movienow.cc/,
+// Origin https://123movienow.cc, desktop Chrome 139 UA — see
+// cdnHeaders below. A |header suffix, when present, overrides it.
 export const isHakunayUrl = (url: string): boolean => {
   try { return /(^|\.)hakunaymatata\.com$/i.test(new URL(url.split('|')[0]).hostname); }
   catch { return /hakunaymatata\.com/i.test(url); }
@@ -77,43 +74,24 @@ export async function fetchSubtitleText(url: string): Promise<string> {
   throw lastError instanceof Error ? lastError : new Error('Subtitle download failed');
 }
 
-// Per-stream CDN headers (2026-12-14, Money Heist diagnostics: direct
-// streams resolve via moviebox.ph but every CDN file request 429s).
-// Direct play stream items carry signCookie/signHeaderKey fields — EMPTY
-// strings in live probes, and server playback streams have no such fields
-// at all — so they cannot be the missing piece for these titles, but when
-// a provider does populate them they must ride along on the file request:
-//   signCookie    -> Cookie: <value>            (already name=value form)
-//   signHeaderKey -> "Name=value" split on first =, or a bare header name
-//                    whose value is the URL's ?sign= parameter.
-// Additionally the CDN file request now carries the same identity as the
-// web player that unlocked the streams: detail-page Referer + desktop
-// Chrome UA + Origin of the resolving host. All header variants still
-// 429 from a datacenter IP, so this is defensive, phone-verified next.
-export const CDN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
+// Cinemax-exact CDN identity (reference source recovered 2026-12-15:
+// app/player.tsx PLAYER_REFERER + resolveStreamHeaders defaults, and
+// lib/downloads.ts MEDIA_HEADERS). Movie playback sends exactly these
+// three headers regardless of which provider host resolved the stream;
+// downloads add Accept: */*. No token cookie, no detail-page Referer,
+// no signCookie/signHeaderKey (empty in every live probe, and the
+// reference drops them). A |header suffix on the URL still overrides
+// via mergedStreamHeaders, matching the reference's suffix handling.
+export const CDN_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
+export const CDN_REFERER = 'https://123movienow.cc/';
+export const CDN_ORIGIN = 'https://123movienow.cc';
 
-export function signFieldHeaders(raw: any, url: string): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const cookie = typeof raw?.signCookie === 'string' ? raw.signCookie.trim() : '';
-  if (cookie) headers.Cookie = cookie;
-  const shk = typeof raw?.signHeaderKey === 'string' ? raw.signHeaderKey.trim() : '';
-  if (shk) {
-    const eq = shk.indexOf('=');
-    if (eq > 0 && shk.length < 500) headers[shk.slice(0, eq).trim()] = shk.slice(eq + 1).trim();
-    else if (/^[A-Za-z0-9\-_]+$/.test(shk)) {
-      const sign = url.match(/[?&]sign=([^&]+)/)?.[1];
-      if (sign) { try { headers[shk] = decodeURIComponent(sign); } catch { headers[shk] = sign; } }
-    }
-  }
-  return headers;
-}
-
-export function cdnHeaders(host: string, detailPath: string, raw?: any, url = ''): Record<string, string> {
+export function cdnHeaders(options?: { download?: boolean }): Record<string, string> {
   return {
+    ...(options?.download ? { Accept: '*/*' } : {}),
+    Referer: CDN_REFERER,
+    Origin: CDN_ORIGIN,
     'User-Agent': CDN_UA,
-    Origin: `https://${host}`,
-    Referer: `https://${host}/movies/detail/${detailPath.replace(/^\/+/, '')}`,
-    ...signFieldHeaders(raw, url),
   };
 }
 

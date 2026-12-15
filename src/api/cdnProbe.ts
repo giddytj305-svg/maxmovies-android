@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config';
-import { CDN_UA, isHakunayUrl, parseMediaUrl } from './media';
+import { CDN_ORIGIN, CDN_REFERER, CDN_UA, isHakunayUrl, parseMediaUrl } from './media';
 import type { StreamSource } from '../types';
 
 // Self-solving CDN probe (2026-12-14): direct streams resolve on the
@@ -16,7 +16,9 @@ import type { StreamSource } from '../types';
 // later titles cost a single confirmation request. If everything 429s
 // we stop — no loops, no hammering.
 
-const CACHE_KEY = 'maxmovies:cdnProfile';
+// v2: r-cinemax-exact must be probed first; a winner cached by the
+// a-q sweep must not preempt it.
+const CACHE_KEY = 'maxmovies:cdnProfile:v2';
 const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36';
 const EXOPLAYER_UA = 'ExoPlayerLib/1.9.0 (Linux; Android 14)';
 
@@ -58,11 +60,15 @@ interface ProbeContext {
 const detailReferer = (ctx: ProbeContext) =>
   `https://${ctx.host}/movies/detail/${ctx.detailPath.replace(/^\/+/, '')}`;
 
-// Order matters: cheapest/most-likely first. (b) is the identity the
-// previous build sent to ExoPlayer and still 429'd there — but it has
-// never been tested via fetch, and fetch-vs-ExoPlayer differences are
-// themselves diagnostic.
+// Order matters: r-cinemax-exact first — the fixed identity the
+// reference player sends (Referer https://123movienow.cc/, Origin
+// https://123movienow.cc, X11 Chrome 139 UA), recovered from source
+// 2026-12-15. It differs from f-root-referer (resolving-host root +
+// old Windows UA) and was never in the a-q sweep. The rest stay as
+// diagnostics/fallback if r is rejected.
 const PROFILES: Profile[] = [
+  { id: 'r-cinemax-exact', label: 'Cinemax exact 123movienow Referer+Origin+UA', build: () => ({
+      Referer: CDN_REFERER, Origin: CDN_ORIGIN, 'User-Agent': CDN_UA }) },
   { id: 'a-none', label: 'no custom headers', build: () => ({}) },
   { id: 'b-web-identity', label: 'desktop UA+Origin+detail Referer', build: (c) => ({
       'User-Agent': CDN_UA, Origin: `https://${c.host}`, Referer: detailReferer(c) }) },
@@ -187,7 +193,7 @@ export async function clearCachedCdnProfile(): Promise<void> {
  * attempts for anything else.
  */
 export async function probeCdn(
-  stream: StreamSource, detailPath: string, host = 'moviebox.ph',
+  stream: StreamSource, detailPath: string, host = '123movienow.cc',
   options?: { onlyProfiles?: string[]; skipAltForms?: boolean; deadline?: number },
 ): Promise<CdnProbeOutcome> {
   const attempts: CdnProbeAttempt[] = [];
@@ -260,18 +266,18 @@ export async function probeCdn(
  *  download-pool URL (bcdnw vs bcdnxw are different CDN hosts and may
  *  rate-limit independently). */
 export async function probeCdnPools(
-  streams: StreamSource[], detailPath: string, host = 'moviebox.ph',
+  streams: StreamSource[], detailPath: string, host = '123movienow.cc',
 ): Promise<CdnProbeOutcome> {
   const hakunay = streams.filter((st) => isHakunayUrl(st.url));
   const playTarget = hakunay.find((st) => st.pool !== 'download') ?? hakunay[0];
   if (!playTarget) return { winner: null, attempts: [], fromCache: false };
-  const deadline = Date.now() + 20000; // hard probe budget (17 profiles now) so diagnostics still appear fast
+  const deadline = Date.now() + 20000; // hard probe budget (18 profiles now) so diagnostics still appear fast
   const first = await probeCdn(playTarget, detailPath, host, { deadline });
   if (first.winner) return first;
   const dlTarget = hakunay.find((st) => st.pool === 'download' && st.url !== playTarget.url);
   if (!dlTarget) return first;
   const second = await probeCdn(dlTarget, detailPath, host,
-    { onlyProfiles: ['a-none', 'j-cookie-identity', 'k-xuser', 'n-cookie-xuser', 'o-sec-fetch', 'q-no-range'], skipAltForms: true, deadline });
+    { onlyProfiles: ['r-cinemax-exact', 'a-none', 'j-cookie-identity', 'k-xuser', 'n-cookie-xuser', 'o-sec-fetch', 'q-no-range'], skipAltForms: true, deadline });
   return { winner: second.winner, attempts: [...first.attempts, ...second.attempts], fromCache: false };
 }
 

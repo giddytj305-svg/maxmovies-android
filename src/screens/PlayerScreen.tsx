@@ -42,25 +42,25 @@ function fmtTime(sec: number): string {
 }
 
 // Native streams are fetched directly from the provider CDN (media-proxy is
-// web-only for streams, per Cinemax doc). Headers come ONLY from a
-// |header suffix on the URL (live probe 2026-12-14: server playback returns
-// no suffix/headers, so none are sent — an invented Referer/UA is a 429
-// suspect). useCaching off for signed URLs so the cache layer cannot issue
-// duplicate CDN requests. See src/api/media.ts.
+// web-only for streams). Cinemax-exact construction (reference source
+// recovered 2026-12-15): fixed 123movienow Referer/Origin + Chrome 139
+// UA on the stream (media.ts cdnHeaders, |header suffix overrides), and
+// useCaching true for non-live playback, exactly as the reference
+// player source. Live HLS and local files are not cached.
 function sourceFor(stream: StreamSource) {
   const { uri } = parseMediaUrl(stream.url);
   const headers = mergedStreamHeaders(stream);
   const isHls = /hls/i.test(stream.format || '') || /\.m3u8(\?|$)/i.test(uri);
   const isDash = /dash/i.test(stream.format || '') || /\.mpd(\?|$)/i.test(uri);
+  const isLocal = /^(file|content):/i.test(uri);
   // contentType omitted for progressive MP4: 'auto' can send ExoPlayer
-  // down extractor-sniffing paths; the doc's source shape is
-  // {uri, headers, contentType hls/dash/auto, useCaching} and undefined
-  // is expo-video's own default inference from the URL.
+  // down extractor-sniffing paths; undefined is expo-video's own
+  // default inference from the URL.
   return {
     uri,
     ...(headers ? { headers } : {}),
     ...(isHls ? { contentType: 'hls' as const } : isDash ? { contentType: 'dash' as const } : {}),
-    useCaching: false,
+    useCaching: !isHls && !isLocal,
   };
 }
 function hostOf(url: string): string {
@@ -224,9 +224,9 @@ export default function PlayerScreen({ route, navigation }: any) {
     let live = true;
     setStatusText('Testing stream connection…');
     const originHost = (() => {
-      try { return new URL(probeTarget.headers?.Origin || '').hostname; } catch { return 'moviebox.ph'; }
+      try { return new URL(probeTarget.headers?.Origin || '').hostname; } catch { return '123movienow.cc'; }
     })();
-    probeCdnPools(streams, p.detailPath, originHost || 'moviebox.ph')
+    probeCdnPools(streams, p.detailPath, originHost || '123movienow.cc')
       .then((outcome) => { if (live) { setProbe(outcome); setProbeDone(true); setStatusText(null); } })
       .catch(() => { if (live) { setProbeDone(true); setStatusText(null); } });
     return () => { live = false; };

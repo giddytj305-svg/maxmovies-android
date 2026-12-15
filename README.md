@@ -335,3 +335,31 @@ open download link in browser (download-pool URL), copy stream URL
 (moviebox.ph/movies/detail/<detailPath>). Instructions on screen:
 browser plays = app stack issue; browser 429 = CDN rejecting this
 IP/device.
+
+## Cinemax-exact construction (reference source recovered, 2026-12-15)
+The reference repo was retrieved, so the missing Part 4 construction is
+now implemented equivalently in our architecture (diagnostics, pools,
+cap-aware quality and browser-test buttons kept):
+- Direct resolution against the provider host itself
+  (`https://<host>/wefeed-h5api-bff/subject/play|download`), host order
+  123movienow.cc, moviebox.ph, movie-box.co, moviebox.net,
+  filmboom.top; last-good host persisted and tried first, remaining
+  hosts in parallel if it yields nothing.
+- Play/download Referer is the SPA play page
+  `https://<host>/spa/videoPlayPage/movies/<detailPath>?id=<subjectId>&detailSe=<season>&detailEp=<episode>&lang=en`
+  (detailSe/detailEp omitted when 0).
+- Headers: X11 Chrome 139 UA, sec-ch-ua set, sec-fetch
+  same-origin/cors/empty, `x-client-info {"timezone":"Africa/Nairobi"}`,
+  no-cache, fresh `cookie uuid=<random UUID>` per request, NO token
+  (no bootstrap, no Bearer/x-user/token cookie).
+- Query `subjectId,se,ep,detailPath,_=Date.now()`; play+download in
+  parallel per host; season/episode 0/0 fallback in reference order.
+- CDN file identity fixed for every stream (direct and server):
+  Referer `https://123movienow.cc/`, Origin `https://123movienow.cc`,
+  X11 Chrome 139 UA; downloads add `Accept: */*`. No token cookie or
+  sign fields sent. `useCaching: true` for non-live playback.
+- CDN probe now tests `r-cinemax-exact` (that fixed identity) first,
+  including in the download-pool sweep; probe cache key bumped to
+  `maxmovies:cdnProfile:v2` so an a-q winner cannot preempt it.
+  Diagnostics should now show `token none (cinemax-exact)` per host
+  and `probe r-cinemax-exact ...` as the first probe line.
