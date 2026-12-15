@@ -324,3 +324,14 @@ m token header, n Cookie+x-user, o Sec-Fetch video, p Range+identity+
 Cookie, q full GET no Range. Token carried on StreamSource.authToken
 (names only in diagnostics); probe budget 20s; cookie no longer leaks
 into non-cookie profiles.
+
+## Browser isolation test (2026-12-15)
+All CDN header profiles a-q 429 on Max's phone (All American trace),
+so headers are exhausted. Diagnostics/failure screens and the player
+menu (globe "Browser test") now offer clearly-labelled test buttons:
+open stream in browser (direct ~480p play-pool URL via Linking),
+open download link in browser (download-pool URL), copy stream URL
+(share sheet, no clipboard dependency), and open provider page
+(moviebox.ph/movies/detail/<detailPath>). Instructions on screen:
+browser plays = app stack issue; browser 429 = CDN rejecting this
+IP/device.

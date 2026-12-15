@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, PanResponder, Share, ScrollView } from 'react-native';
+import { View, Text, Pressable, StyleSheet, PanResponder, Share, ScrollView, Linking, Alert } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -113,7 +113,7 @@ class PlayerErrorBoundary extends React.Component<
 const MAX_SOURCE_ATTEMPTS = 4; // hard cap per open; manual Retry resets
 const ATTEMPT_TIMEOUT_MS = 6000; // watchdog: no readyToPlay -> next/fail
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-type Menu = 'quality' | 'subtitles' | 'speed' | null;
+type Menu = 'quality' | 'subtitles' | 'speed' | 'browser' | null;
 
 export default function PlayerScreen({ route, navigation }: any) {
   useKeepAwake();
@@ -460,6 +460,58 @@ export default function PlayerScreen({ route, navigation }: any) {
     setSourceIdx(0); setBoundaryKey((k) => k + 1);
     playback.refetch(); directQuery.refetch();
   };
+  // Browser isolation test (Max chose this 2026-12-15 after every CDN
+  // header profile k-q 429ed): open the exact signed stream URL in the
+  // phone browser. Browser plays -> app/ExoPlayer stack issue. Browser
+  // also 429 -> CDN rejecting this IP/device regardless of app.
+  const pickTestStream = (pool: 'play' | 'download') => {
+    const directPool = streams.filter((st) => st.origin === 'direct'
+      && (pool === 'download' ? st.pool === 'download' : st.pool !== 'download'));
+    const poolList = directPool.length ? directPool
+      : streams.filter((st) => pool === 'download' ? st.pool === 'download' : st.pool !== 'download');
+    return [...poolList].sort((a, b) =>
+      Math.abs((a.resolution || 0) - 480) - Math.abs((b.resolution || 0) - 480))[0];
+  };
+  const testPlayStream = pickTestStream('play');
+  const testDownloadStream = pickTestStream('download');
+  const providerPageUrl = p.detailPath
+    ? `https://moviebox.ph/movies/detail/${String(p.detailPath).replace(/^\/+/, '')}` : null;
+  const openInBrowser = (url?: string | null) => {
+    if (!url) { Alert.alert('Browser test', 'No URL resolved yet for this test.'); return; }
+    Linking.openURL(parseMediaUrl(url).uri).catch(() =>
+      Alert.alert('Browser test', 'Could not open the browser for this URL.'));
+  };
+  const copyStreamUrl = () => {
+    const url = testPlayStream?.url;
+    if (!url) { Alert.alert('Browser test', 'No stream URL resolved yet.'); return; }
+    // No clipboard dependency: share sheet includes Copy on Android.
+    Share.share({ message: parseMediaUrl(url).uri }).catch(() => {});
+  };
+  const browserTestButtons = (dark: boolean) => (
+    <View style={{ marginTop: 18, paddingHorizontal: dark ? 0 : 24, gap: 10 }}>
+      <Text style={{ color: dark ? '#fff' : colors.text, fontWeight: '800', fontSize: 14 }}>
+        Browser test (diagnostic only)
+      </Text>
+      <Text style={{ color: dark ? 'rgba(255,255,255,0.8)' : colors.muted, fontSize: 12, lineHeight: 17 }}>
+        If browser plays: app stack issue. If browser 429: CDN rejecting this IP/device.
+      </Text>
+      {[
+        { label: `Test: Open stream in browser${testPlayStream?.resolution ? ` (${testPlayStream.resolution}p play-pool)` : ''}`,
+          onPress: () => openInBrowser(testPlayStream?.url), show: !!testPlayStream },
+        { label: `Test: Open download link in browser${testDownloadStream?.resolution ? ` (${testDownloadStream.resolution}p download-pool)` : ''}`,
+          onPress: () => openInBrowser(testDownloadStream?.url), show: !!testDownloadStream },
+        { label: 'Test: Copy stream URL', onPress: copyStreamUrl, show: !!testPlayStream },
+        { label: 'Test: Open provider page in browser', onPress: () => openInBrowser(providerPageUrl), show: !!providerPageUrl },
+      ].filter((b) => b.show).map((b) => (
+        <Pressable key={b.label} onPress={b.onPress}
+          style={{ paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, alignItems: 'center',
+            backgroundColor: dark ? 'rgba(255,255,255,0.14)' : colors.surface,
+            borderWidth: 1, borderColor: dark ? 'rgba(255,255,255,0.3)' : colors.border }}>
+          <Text style={{ color: dark ? '#fff' : colors.text, fontWeight: '700', textAlign: 'center' }}>{b.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
   if (needsResolve && !resolutionReady) return <View style={{ flex: 1, backgroundColor: '#000' }}>
     <Loading label="Resolving direct connection…" /></View>;
   if (needsResolve && !probeDone && streams.length) return <View style={{ flex: 1, backgroundColor: '#000' }}>
@@ -477,6 +529,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
           <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Copy / Share diagnostics</Text>
         </Pressable>
+        {browserTestButtons(false)}
       </ScrollView>
     </View>);
   if (failed) return (
@@ -490,6 +543,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
           <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Copy / Share diagnostics</Text>
         </Pressable>
+        {browserTestButtons(false)}
       </ScrollView>
     </View>);
 
@@ -589,6 +643,7 @@ export default function PlayerScreen({ route, navigation }: any) {
                 {menuButton('settings-outline', current?.label || 'Quality', 'quality')}
                 {menuButton('chatbubble-ellipses-outline', subtitle ? (subtitle.language || subtitle.code) : 'Subtitles', 'subtitles')}
                 {menuButton('speedometer-outline', `${speed}x`, 'speed')}
+                {menuButton('globe-outline', 'Browser test', 'browser')}
               </View>
               <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
                 {hasNext ? (
@@ -610,8 +665,9 @@ export default function PlayerScreen({ route, navigation }: any) {
           {menu ? (
             <View style={styles.menuSheet}>
               <Text style={styles.menuTitle}>
-                {menu === 'quality' ? 'Quality / Source' : menu === 'subtitles' ? 'Subtitles' : 'Playback speed'}
+                {menu === 'quality' ? 'Quality / Source' : menu === 'subtitles' ? 'Subtitles' : menu === 'browser' ? 'Browser test' : 'Playback speed'}
               </Text>
+              {menu === 'browser' ? browserTestButtons(true) : (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {menu === 'quality' ? effectiveStreams.map((s, i) => (
                   <Pressable key={s.id || i}
@@ -642,6 +698,7 @@ export default function PlayerScreen({ route, navigation }: any) {
                   </Pressable>
                 ))}
               </View>
+              )}
             </View>
           ) : null}
         </View>
