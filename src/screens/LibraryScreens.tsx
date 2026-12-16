@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image, Alert, Linking } from 'react-native';
+import { View, Text, ScrollView, Pressable, Image, Alert, Linking, Share, TextInput, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState, PosterCard } from '../components/ui';
+import AccountCard from '../components/AccountCard';
 import { store } from '../storage/store';
-import { cancelDownload, deleteDownload, onDownloadsChanged, pauseDownload, resumeDownload } from '../storage/downloads';
+export { DownloadsScreen } from './DownloadsScreen';
 import { updateService, currentVersion } from '../api/updateService';
-import type { Title, ProgressEntry, DownloadRecord } from '../types';
+import { getLocalProfile, setLocalProfile, PROFILE_COLORS, PROFILE_ICONS, type LocalProfile } from '../profile/profile';
+import { notificationPermission, requestNotificationPermission, notifyUpdateAvailable } from '../api/notifications';
+import { QUALITY_OPTIONS, type Title, type ProgressEntry, type QualityPreference, type DiagnosticsRecord } from '../types';
 import type { ThemeMode } from '../theme';
 
 export function MyListScreen({ navigation }: any) {
@@ -56,55 +59,6 @@ export function HistoryScreen({ navigation }: any) {
   );
 }
 
-export function DownloadsScreen({ navigation }: any) {
-  const { colors } = useTheme();
-  const [items, setItems] = useState<DownloadRecord[]>([]);
-  const load = useCallback(() => { store.getDownloads().then(setItems); }, []);
-  useFocusEffect(load);
-  useEffect(() => onDownloadsChanged(load), [load]);
-  const totalMB = items.reduce((a, d) => a + (d.sizeBytes || 0), 0) / 1048576;
-  return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
-      <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900' }}>Downloads</Text>
-      <Text style={{ color: colors.muted, marginTop: 4, marginBottom: 14 }}>
-        {items.length} item(s) • {totalMB.toFixed(1)} MB used</Text>
-      {!items.length ? <EmptyState message="No downloads yet. Open a movie or episode and tap Download — direct MP4 sources download for offline watching." />
-        : items.map((d) => (
-          <View key={d.key} style={{ padding: 12, borderRadius: 14, borderWidth: 1, marginBottom: 10, backgroundColor: colors.card, borderColor: colors.border }}>
-            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <Image source={{ uri: d.cover }} style={{ width: 52, height: 76, borderRadius: 8, backgroundColor: colors.surface }} />
-              <View style={{ flex: 1 }}>
-                <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '700' }}>{d.title}</Text>
-                <Text style={{ color: colors.muted, fontSize: 12 }}>
-                  {d.episode ? `S${d.season} E${d.episode} • ` : ''}{d.label} • {d.status}
-                  {d.status === 'downloading' ? ` ${Math.round(d.progress * 100)}%` : ''}
-                  {d.sizeBytes ? ` • ${(d.sizeBytes / 1048576).toFixed(0)} MB` : ''}</Text>
-                {d.status === 'downloading' || d.status === 'paused' ? (
-                  <View style={{ height: 5, backgroundColor: colors.border, borderRadius: 3, marginTop: 8 }}>
-                    <View style={{ height: 5, borderRadius: 3, backgroundColor: colors.accent, width: `${Math.round(d.progress * 100)}%` }} />
-                  </View>) : null}
-              </View>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-              {d.status === 'completed' ? <Pressable onPress={() => navigation.navigate('Player',
-                  { title: d.title, localUri: d.fileUri, cover: d.cover })}
-                style={{ backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20 }}>
-                <Text style={{ color: '#fff', fontWeight: '800' }}>▶ Watch Offline</Text></Pressable> : null}
-              {d.status === 'downloading' ? <Pressable onPress={() => pauseDownload(d.key)}
-                style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20 }}>
-                <Text style={{ color: colors.text, fontWeight: '700' }}>Pause</Text></Pressable> : null}
-              {d.status === 'paused' ? <Pressable onPress={() => resumeDownload(d.key)}
-                style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20 }}>
-                <Text style={{ color: colors.text, fontWeight: '700' }}>Resume</Text></Pressable> : null}
-              <Pressable onPress={() => (d.status === 'completed' ? deleteDownload(d.key) : cancelDownload(d.key))}
-                style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20 }}>
-                <Text style={{ color: colors.danger, fontWeight: '700' }}>{d.status === 'completed' ? 'Delete' : 'Cancel'}</Text></Pressable>
-            </View>
-          </View>))}
-    </ScrollView>
-  );
-}
-
 function Row({ icon, label, onPress }: any) {
   const { colors } = useTheme();
   return <Pressable onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16,
@@ -117,16 +71,69 @@ function Row({ icon, label, onPress }: any) {
 
 export function ProfileScreen({ navigation }: any) {
   const { colors } = useTheme();
+  const [profile, setProfile] = useState<LocalProfile>({ name: 'Guest', color: '#2F7CFF', icon: 'person' });
+  const [editing, setEditing] = useState(false);
+  const [stats, setStats] = useState({ list: 0, history: 0, downloads: 0 });
+  const [notif, setNotif] = useState(false);
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const load = useCallback(() => {
+    getLocalProfile().then(setProfile);
+    Promise.all([store.getMyList(), store.getHistory(), store.getDownloads()])
+      .then(([l, h, d]) => setStats({ list: l.length, history: h.length, downloads: d.filter((x: any) => x.status === 'completed' || x.completedAt).length }))
+      .catch(() => {});
+    notificationPermission().then(setNotif).catch(() => {});
+  }, []);
+  useFocusEffect(load);
+  const save = (patch: Partial<LocalProfile>) => { const next = { ...profile, ...patch }; setProfile(next); setLocalProfile(next); };
+  const toggleNotif = async (on: boolean) => { if (on) setNotif(await requestNotificationPermission()); else Alert.alert('Notifications', 'Turn off MaxMovies notifications in Android Settings > Apps > MaxMovies > Notifications.'); };
+  const checkUpdate = async () => {
+    try { const u = await updateService.check();
+      if (u.available) { notifyUpdateAvailable(u.version, u.title, u.notes).catch(() => {});
+        Alert.alert(`MaxMovies v${u.version} available`, [u.title, ...(u.notes ?? []).map((n) => `• ${n}`)].join('\n'), [
+        { text: 'Later', style: 'cancel' }, { text: 'Update now', onPress: () => updateService.downloadAndInstall(u).catch(() => Linking.openURL(u.url)) }]); }
+      else Alert.alert('Up to date', `You're on the latest version (v${currentVersion()}).`);
+    } catch { Alert.alert('Update check failed', 'Try again later.'); }
+  };
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
-      <View style={{ alignItems: 'center', marginBottom: 22 }}>
-        <Ionicons name="person-circle" size={84} color={colors.accent} />
-        <Text style={{ color: colors.text, fontSize: 22, fontWeight: '900', marginTop: 8 }}>MaxMovies</Text>
-        <Text style={{ color: colors.muted }}>Developed by Max • No account needed</Text>
+      <View style={{ alignItems: 'center', marginBottom: 18 }}>
+        <View style={{ width: 92, height: 92, borderRadius: 46, backgroundColor: profile.color, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={profile.icon as any} size={46} color="#fff" /></View>
+        <Text style={{ color: colors.text, fontSize: 24, fontWeight: '900', marginTop: 10 }}>{profile.name}</Text>
+        <Text style={{ color: colors.muted }}>{accountEmail ? `Signed in as ${accountEmail}` : 'Local profile • No account needed'}</Text>
+        <Pressable onPress={() => setEditing(!editing)} style={{ marginTop: 10, paddingHorizontal: 18, paddingVertical: 9, borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
+          <Text style={{ color: colors.text, fontWeight: '800' }}>{editing ? 'Done' : 'Edit profile'}</Text></Pressable>
       </View>
+      {editing ? <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 16 }}>
+        <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 8 }}>Name</Text>
+        <TextInput value={profile.name} onChangeText={(t) => save({ name: t.slice(0, 24) })} placeholder="Your name" placeholderTextColor={colors.muted}
+          style={{ color: colors.text, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, marginBottom: 14 }} />
+        <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 8 }}>Avatar colour</Text>
+        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+          {PROFILE_COLORS.map((c) => <Pressable key={c} onPress={() => save({ color: c })}
+            style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c, borderWidth: profile.color === c ? 3 : 0, borderColor: colors.text }} />)}</View>
+        <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 8 }}>Avatar icon</Text>
+        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+          {PROFILE_ICONS.map((i) => <Pressable key={i} onPress={() => save({ icon: i })}
+            style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: profile.icon === i ? colors.accent : colors.surface }}>
+            <Ionicons name={i as any} size={22} color="#fff" /></Pressable>)}</View>
+      </View> : null}
+      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+        {[['My List', stats.list], ['Watched', stats.history], ['Downloads', stats.downloads]].map(([label, n]: any) =>
+          <View key={label} style={{ flex: 1, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 14, alignItems: 'center' }}>
+            <Text style={{ color: colors.text, fontSize: 22, fontWeight: '900' }}>{n}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{label}</Text></View>)}
+      </View>
+      <AccountCard onUserChange={setAccountEmail} />
       <Row icon="heart-outline" label="My List" onPress={() => navigation.navigate('MyList')} />
       <Row icon="time-outline" label="Watch History" onPress={() => navigation.navigate('History')} />
-      <Row icon="download-outline" label="Downloads" onPress={() => navigation.navigate('Downloads')} />
+      <Row icon="notifications-outline" label="Notification Center" onPress={() => navigation.navigate('NotificationCenter')} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, borderWidth: 1, marginBottom: 10, backgroundColor: colors.card, borderColor: colors.border }}>
+        <Ionicons name="notifications-outline" size={24} color={colors.accent} />
+        <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontWeight: '700' }}>Update notifications</Text>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>Get notified when a new MaxMovies version is ready</Text></View>
+        <Switch value={notif} onValueChange={toggleNotif} /></View>
+      <Row icon="cloud-download-outline" label={`Check for Updates (v${currentVersion()})`} onPress={checkUpdate} />
       <Row icon="settings-outline" label="Settings" onPress={() => navigation.navigate('Settings')} />
     </ScrollView>
   );
@@ -135,11 +142,20 @@ export function ProfileScreen({ navigation }: any) {
 export function SettingsScreen() {
   const { colors, mode, setMode } = useTheme();
   const [updateText, setUpdateText] = useState('');
+  const [quality, setQuality] = useState<QualityPreference>('auto');
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsRecord | null>(null);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  useEffect(() => {
+    store.getQuality().then(setQuality).catch(() => {});
+    store.getDiagnostics().then(setDiagnostics).catch(() => {});
+  }, []);
+  const pickQuality = (q: QualityPreference) => { setQuality(q); store.setQuality(q).catch(() => {}); };
   const checkUpdate = async () => {
     setUpdateText('Checking…');
     try {
       const u = await updateService.check();
       if (u.available) {
+        notifyUpdateAvailable(u.version, u.title, u.notes).catch(() => {});
         setUpdateText(`Update available: v${u.version} — ${u.title}`);
         if (u.url) Alert.alert('Update available', `Version ${u.version}\n${(u.notes ?? []).join('\n')}`, [
           { text: 'Later', style: 'cancel' }, { text: 'Update', onPress: () => Linking.openURL(u.url) }]);
@@ -158,11 +174,58 @@ export function SettingsScreen() {
             <Text style={{ color: mode === m ? '#fff' : colors.text, fontWeight: '800', textTransform: 'capitalize' }}>{m}</Text>
           </Pressable>))}
       </View>
+      <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>Stream Quality</Text>
+      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
+        {QUALITY_OPTIONS.map((o) => (
+          <Pressable key={String(o.value)} onPress={() => pickQuality(o.value)}
+            style={{ paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, borderWidth: 1,
+              backgroundColor: quality === o.value ? colors.accent : colors.card, borderColor: colors.border }}>
+            <Text style={{ color: quality === o.value ? '#fff' : colors.text, fontWeight: '800' }}>{o.label}</Text>
+          </Pressable>))}
+      </View>
+      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 24 }}>
+        Default quality for playback. If it isn't available for a title, the closest quality plays automatically.
+      </Text>
       <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>App</Text>
       <Text style={{ color: colors.muted, marginBottom: 12 }}>MaxMovies v{currentVersion()} • Developed by Max</Text>
       <Pressable onPress={checkUpdate} style={{ backgroundColor: colors.accent, padding: 14, borderRadius: 26, alignItems: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '900' }}>Check for Updates</Text></Pressable>
       {updateText ? <Text style={{ color: colors.muted, marginTop: 12, textAlign: 'center' }}>{updateText}</Text> : null}
+
+      <Text style={{ color: colors.text, fontWeight: '800', marginTop: 28, marginBottom: 10 }}>Diagnostics</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>
+        Technical playback details for troubleshooting. Only needed if support asks for them.
+      </Text>
+      <Pressable onPress={() => setShowDiagnostics((v) => !v)}
+        style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
+          padding: 14, borderRadius: 26, alignItems: 'center' }}>
+        <Text style={{ color: colors.text, fontWeight: '800' }}>
+          {showDiagnostics ? 'Hide Diagnostics' : 'Show Diagnostics'}</Text></Pressable>
+      {showDiagnostics ? (
+        diagnostics ? <View style={{ marginTop: 14 }}>
+          <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>
+            Last playback issue: {new Date(diagnostics.savedAt).toLocaleString()}</Text>
+          <Text selectable style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>{diagnostics.text}</Text>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
+            <Pressable onPress={() => Share.share({ message: diagnostics.text }).catch(() => {})}
+              style={{ backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 }}>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>Share Diagnostics</Text></Pressable>
+            {diagnostics.streamUrl ? <Pressable onPress={() => Linking.openURL(diagnostics.streamUrl!).catch(() => {})}
+              style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 }}>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>Open Stream in Browser</Text></Pressable> : null}
+            {diagnostics.downloadUrl ? <Pressable onPress={() => Linking.openURL(diagnostics.downloadUrl!).catch(() => {})}
+              style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 }}>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>Open Download Link</Text></Pressable> : null}
+            {diagnostics.providerUrl ? <Pressable onPress={() => Linking.openURL(diagnostics.providerUrl!).catch(() => {})}
+              style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 }}>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>Open Provider Page</Text></Pressable> : null}
+            <Pressable onPress={async () => { await store.clearDiagnostics(); setDiagnostics(null); }}
+              style={{ borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 }}>
+              <Text style={{ color: colors.danger, fontWeight: '700' }}>Clear</Text></Pressable>
+          </View>
+        </View>
+        : <Text style={{ color: colors.muted, marginTop: 14 }}>No playback issues recorded.</Text>
+      ) : null}
     </ScrollView>
   );
 }

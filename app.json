@@ -2,21 +2,59 @@
   "expo": {
     "name": "MaxMovies",
     "slug": "maxmovies-android",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "maxmovies",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "splash": { "backgroundColor": "#0B0F19" },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#070B18"
+    },
     "android": {
       "package": "com.max.maxmovies",
-      "adaptiveIcon": { "backgroundColor": "#0B0F19" },
-      "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
+        "backgroundColor": "#070B18"
+      },
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "POST_NOTIFICATIONS",
+        "REQUEST_INSTALL_PACKAGES"
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
-      ["expo-video", { "supportsPictureInPicture": false, "supportsBackgroundPlayback": false }],
-      ["expo-build-properties", { "android": { "minSdkVersion": 24 } }],
-      "expo-screen-orientation"
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": false,
+          "supportsBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24
+          }
+        }
+      ],
+      "expo-screen-orientation",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#2F7CFF"
+        }
+      ]
     ],
-    "extra": { "developer": "Max" }
+    "extra": {
+      "developer": "Max"
+    }
   }
 }

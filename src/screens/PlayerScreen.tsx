@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, PanResponder, Share, ScrollView, Linking, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, PanResponder, ScrollView, Alert, BackHandler, Image, StatusBar, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -10,9 +11,12 @@ import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
 import { fetchSubtitleText, isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
 import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdnPools, type CdnProbeOutcome } from '../api/cdnProbe';
 import { useTheme } from '../context/ThemeContext';
-import { ErrorState, Loading } from '../components/ui';
+import { ErrorState, Loading, PosterCard, SectionHeader } from '../components/ui';
+import { movieService } from '../api/movieService';
+import { markDownloadWatched, startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
-import type { StreamSource, SubtitleTrack } from '../types';
+import { shareTitle } from '../shareTitle';
+import type { StreamSource, SubtitleTrack, QualityPreference } from '../types';
 
 interface Cue { start: number; end: number; text: string }
 function parseSrt(raw: string): Cue[] {
@@ -101,7 +105,7 @@ class PlayerErrorBoundary extends React.Component<
       return (
         <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <Text style={{ color: '#fff', fontWeight: '700', textAlign: 'center' }}>
-            The video player could not start for this source.
+            The video player could not start.
           </Text>
         </View>
       );
@@ -111,15 +115,19 @@ class PlayerErrorBoundary extends React.Component<
 }
 
 const MAX_SOURCE_ATTEMPTS = 4; // hard cap per open; manual Retry resets
+const MAX_DIRECT_SOURCE_ATTEMPTS = 10; // pre-resolved lists (sports): failover cap
 const ATTEMPT_TIMEOUT_MS = 6000; // watchdog: no readyToPlay -> next/fail
+const LIVE_ATTEMPT_TIMEOUT_MS = 14000; // live HLS gets longer to reach readyToPlay
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-type Menu = 'quality' | 'subtitles' | 'speed' | 'browser' | null;
+type Menu = 'quality' | 'subtitles' | 'speed' | null;
 
 export default function PlayerScreen({ route, navigation }: any) {
   useKeepAwake();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const p = route?.params ?? {};
   const season = p.season ?? 0; const episode = p.episode ?? 0;
+  const isLive = !!p.live; // live HLS: no seek bar / quality / speed chrome
   const [sourceIdx, setSourceIdx] = useState(0);
   const [subtitle, setSubtitle] = useState<SubtitleTrack | null>(null);
   const [cues, setCues] = useState<Cue[]>([]);
@@ -134,11 +142,21 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [probeDone, setProbeDone] = useState(false);
   const probeKeyRef = useRef<string | null>(null);
   const [boundaryKey, setBoundaryKey] = useState(0);
+  // Manual Retry must reload even when the failing source is still the
+  // selected one (single-source clips/live): bump to re-run the loader.
+  const [reloadTick, setReloadTick] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menu, setMenu] = useState<Menu>(null);
   const [speed, setSpeed] = useState(1);
   const [locked, setLocked] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [inList, setInList] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
+  // Quality chosen on Details (or the saved default). Respected as a
+  // preference: exact match first, otherwise nearest available silently.
+  const [qualityPref, setQualityPref] = useState<QualityPreference>(p.preferredQuality ?? 'auto');
+  const pendingSeekRef = useRef(0);
   const [scrubSec, setScrubSec] = useState<number | null>(null);
   const resumed = useRef(false);
   const loadedUrlRef = useRef<string | null>(null);
@@ -152,7 +170,8 @@ export default function PlayerScreen({ route, navigation }: any) {
 
   // Signed stream URLs expire and may be rate-limited on reuse: never cache
   // playback (reference: retry 2, always refetch on mount).
-  const needsResolve = !!p.id && !!p.detailPath && !p.directUrl && !p.localUri;
+  const needsResolve = !!p.id && !!p.detailPath && !p.directUrl && !p.localUri
+    && !p.directSources?.length;
   const playback = useQuery({
     queryKey: ['playback', p.id, season, episode],
     queryFn: () => playbackService.playback(p.id, p.detailPath, season, episode),
@@ -171,6 +190,20 @@ export default function PlayerScreen({ route, navigation }: any) {
     staleTime: 0, gcTime: 0, refetchOnMount: 'always', retry: 0,
   });
   const direct = directQuery.data?.data ?? null;
+  // Content below the portrait player (meta/synopsis/cast/related/episodes).
+  // Same cache key as DetailsScreen, so usually instant. UI only — never
+  // touches stream resolution.
+  const detailQuery = useQuery({
+    queryKey: ['detail', p.id],
+    queryFn: () => movieService.detail(p.id),
+    enabled: !!p.id && !p.localUri,
+  });
+  const detail = detailQuery.data;
+  useEffect(() => {
+    if (p.id) store.getMyList().then((l) => setInList(l.some((x) => x.id === p.id))).catch(() => {});
+    if (!p.preferredQuality) store.getQuality().then(setQualityPref).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id]);
   // Wait for direct to settle before loading any server source (server
   // sources are the known-429 pool); load direct as soon as it lands.
   const resolutionReady = !needsResolve || directQuery.isFetched;
@@ -178,26 +211,42 @@ export default function PlayerScreen({ route, navigation }: any) {
   const streams: StreamSource[] = useMemo(() => {
     let list: StreamSource[] = [];
     if (p.localUri) list = [{ id: 'local', url: p.localUri, label: 'Offline', format: 'MP4', resolution: 0, size: 0 }];
+    // Pre-resolved ordered sources (sports): first plays, the rest are
+    // silent failover. Headers travel on each source (sportsDirect).
+    else if (p.directSources?.length) list = p.directSources.slice(0, MAX_DIRECT_SOURCE_ATTEMPTS);
     else if (p.directUrl) list = [{ id: 'direct', url: p.directUrl, label: 'Stream', format: String(p.directUrl).includes('.m3u8') ? 'HLS' : 'MP4', resolution: 0, size: 0 }];
     else {
       // playConfig.maxResolution (480 probed) caps free playback; trying
       // an over-cap 720p download-pool URL first may poison rate limits.
       // Default to closest <= cap; over-cap sources fail over last.
       const cap = direct?.maxResolution ? Math.min(720, direct.maxResolution) : 720;
+      // Auto: closest to (not over) the provider cap. Explicit choice:
+      // nearest to the chosen quality. Either way the user only ever
+      // sees a quality label, never pools/sources (Max, 2026-12-16).
+      const target = typeof qualityPref === 'number' ? qualityPref : cap;
       const byQuality = (a: StreamSource, b: StreamSource) => {
-        const over = (s: StreamSource) => ((s.resolution || 0) > cap ? 1 : 0);
-        return over(a) - over(b)
-          || Math.abs((a.resolution || 0) - cap) - Math.abs((b.resolution || 0) - cap);
+        if (typeof qualityPref !== 'number') {
+          const over = (st: StreamSource) => ((st.resolution || 0) > cap ? 1 : 0);
+          if (over(a) !== over(b)) return over(a) - over(b);
+        }
+        return Math.abs((a.resolution || 0) - target) - Math.abs((b.resolution || 0) - target)
+          || (a.resolution || 0) - (b.resolution || 0);
       };
       const directPool = [...(direct?.streams ?? [])].sort(byQuality)
         .map((st) => ({ ...st, origin: 'direct' as const }));
       const serverPool = [...(playback.data?.streams ?? [])].sort(byQuality)
         .map((st) => ({ ...st, origin: 'server' as const }));
       // Direct pool first, server pool as failover; dedupe identical URLs.
-      list = [...new Map([...directPool, ...serverPool].map((st) => [st.url, st])).values()];
+      // An explicitly chosen quality that only exists in the server pool
+      // still plays first — the choice is respected, silently.
+      const merged = [...new Map([...directPool, ...serverPool].map((st) => [st.url, st])).values()];
+      list = typeof qualityPref === 'number'
+        ? [...merged.filter((st) => st.resolution === qualityPref),
+           ...merged.filter((st) => st.resolution !== qualityPref)]
+        : merged;
     }
     return list.filter((s) => isPlayableUrl(s?.url));
-  }, [playback.data, direct, p.directUrl, p.localUri]);
+  }, [playback.data, direct, p.directUrl, p.directSources, p.localUri, qualityPref]);
 
   // CDN probe winner (header profile + URL form the CDN accepted from
   // this phone) applied to every hakunaymatata stream, direct and server.
@@ -222,7 +271,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     if (probeKeyRef.current === key) return;
     probeKeyRef.current = key;
     let live = true;
-    setStatusText('Testing stream connection…');
+    setStatusText('Loading…');
     const originHost = (() => {
       try { return new URL(probeTarget.headers?.Origin || '').hostname; } catch { return '123movienow.cc'; }
     })();
@@ -273,12 +322,15 @@ export default function PlayerScreen({ route, navigation }: any) {
       : `error (${raw})`;
     setAttempts((prev) => (prev.includes(attemptLine) ? prev : [...prev, attemptLine]));
     const triedCount = triedRef.current.size;
-    const next = triedCount < MAX_SOURCE_ATTEMPTS
+    const maxAttempts = p.directSources?.length
+      ? Math.min(MAX_DIRECT_SOURCE_ATTEMPTS, p.directSources.length)
+      : MAX_SOURCE_ATTEMPTS;
+    const next = triedCount < maxAttempts
       ? list.findIndex((st, i) => i !== sourceIdxRef.current && !triedRef.current.has(st.url))
       : -1;
     if (next >= 0) {
       const ns = list[next];
-      setStatusText(`Trying ${ns.origin ?? ''} ${ns.pool ?? ''}pool ${ns.resolution ? `${ns.resolution}p` : ns.label || ''}… ${triedCount + 1}/${MAX_SOURCE_ATTEMPTS}`);
+      setStatusText('Loading…'); // failover stays invisible to the user
       if (failTimer.current) clearTimeout(failTimer.current);
       failTimer.current = setTimeout(() => setSourceIdx(next), 800);
     } else {
@@ -286,9 +338,12 @@ export default function PlayerScreen({ route, navigation }: any) {
       // diagnostics from Max, 2026-12-14). Manual Retry only.
       setStatusText(null);
       clearCachedCdnProfile().catch(() => {});
-      setFailed(status === '429' || isHttpRejection(error)
-        ? `Stream server rejected every source tried (${triedCount}/${MAX_SOURCE_ATTEMPTS} attempts, HTTP ${status ?? 'error'}). Diagnostics below — Share them, wait, then tap Retry manually.`
-        : raw || 'This source could not be played. Diagnostics below.');
+      // Friendly failure only; the technical detail is saved for
+      // Settings > Diagnostics, never shown here.
+      void status; void raw;
+      setFailed(p.live
+        ? "This live stream couldn't play right now. Check your connection and try again."
+        : "This title couldn't play right now. Check your connection and try again.");
     }
   }, []);
 
@@ -298,25 +353,29 @@ export default function PlayerScreen({ route, navigation }: any) {
     if (!resolutionReady || (needsResolve && !probeDone) || !current || !isPlayableUrl(url) || loadedUrlRef.current === url) return;
     loadedUrlRef.current = url;
     triedRef.current.add(url);
-    setStatusText(`Trying ${current.origin ?? ''} ${current.pool ?? ''}pool ${current.resolution ? `${current.resolution}p` : current.label || ''}… ${triedRef.current.size}/${MAX_SOURCE_ATTEMPTS}`);
+    setStatusText('Loading…');
     if (watchdogRef.current) clearTimeout(watchdogRef.current);
+    const watchdogMs = p.live ? LIVE_ATTEMPT_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS;
     watchdogRef.current = setTimeout(() => {
-      if (loadedUrlRef.current === url) advanceOrFail('timeout: no readyToPlay within 6s');
-    }, ATTEMPT_TIMEOUT_MS);
+      if (loadedUrlRef.current === url) advanceOrFail(`timeout: no readyToPlay within ${watchdogMs / 1000}s`);
+    }, watchdogMs);
     resumed.current = false;
     try {
       player.replace(sourceFor(current));
     } catch {
-      advanceOrFail('The video player could not load this source.');
+      advanceOrFail('player load failed');
       return;
     }
     try { player.playbackRate = speed; } catch { /* ignore */ }
     try { player.play(); } catch { /* statusChange will surface real errors */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.url, resolutionReady, probeDone]);
+  }, [current?.url, resolutionReady, probeDone, reloadTick]);
 
+  // Portrait-first player (Max, 2026-12-16): 16:9 video pinned top with
+  // scrollable content below; fullscreen toggle rotates to landscape and
+  // the video fills the screen. Exit returns to portrait + content.
   useEffect(() => {
-    ScreenOrientation.unlockAsync().catch(() => {});
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
     return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
   }, []);
 
@@ -336,6 +395,14 @@ export default function PlayerScreen({ route, navigation }: any) {
       season, episode, positionSec: positionRef.current, durationSec: durationRef.current, updatedAt: Date.now() };
     store.saveProgress(entry).catch(() => {});
     store.addHistory(entry).catch(() => {});
+    if (p.localUri && durationRef.current > 0
+      && positionRef.current / durationRef.current > 0.95) {
+      // Marked now, deleted on next Downloads visit if auto-delete is on —
+      // never pull the file from under the playing video.
+      markDownloadWatched({
+        key: p.downloadKey, id: p.id, kind: p.downloadKind, season, episode,
+      }).catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.id, season, episode]);
 
@@ -354,8 +421,10 @@ export default function PlayerScreen({ route, navigation }: any) {
           } catch { /* ignore */ }
           if (!resumed.current) {
             resumed.current = true;
-            if (p.resumeSec && p.resumeSec > 5) {
-              try { player.currentTime = p.resumeSec; } catch { /* ignore */ }
+            const seekTo = pendingSeekRef.current > 5 ? pendingSeekRef.current : p.resumeSec;
+            pendingSeekRef.current = 0;
+            if (seekTo && seekTo > 5) {
+              try { player.currentTime = seekTo; } catch { /* ignore */ }
             }
           }
         }
@@ -421,18 +490,25 @@ export default function PlayerScreen({ route, navigation }: any) {
     try { player.playbackRate = rate; } catch { /* ignore */ }
     setMenu(null); showControls();
   };
+  const exitFullscreen = useCallback(async () => {
+    setIsFullscreen(false);
+    try { await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP); } catch { /* ignore */ }
+  }, []);
   const toggleFullscreen = async () => {
     showControls();
-    try {
-      if (isFullscreen) {
-        await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
-        setIsFullscreen(false);
-      } else {
-        await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
-        setIsFullscreen(true);
-      }
-    } catch { /* orientation unavailable */ }
+    if (isFullscreen) { await exitFullscreen(); return; }
+    setIsFullscreen(true);
+    try { await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE); }
+    catch { /* layout still fills screen; rotation unavailable */ }
   };
+  // Android back exits fullscreen first, only then leaves the player.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isFullscreen) { exitFullscreen(); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [isFullscreen, exitFullscreen]);
 
   // Seek bar gestures (PanResponder — no native deps, works on Android 7+).
   const seekFromX = (x: number) => {
@@ -457,13 +533,11 @@ export default function PlayerScreen({ route, navigation }: any) {
   const retryAll = () => {
     setFailed(null); setAttempts([]); triedRef.current.clear(); loadedUrlRef.current = null;
     probeKeyRef.current = null; setProbe(null); setProbeDone(false);
-    setSourceIdx(0); setBoundaryKey((k) => k + 1);
+    setSourceIdx(0); setBoundaryKey((k) => k + 1); setReloadTick((k) => k + 1);
     playback.refetch(); directQuery.refetch();
   };
-  // Browser isolation test (Max chose this 2026-12-15 after every CDN
-  // header profile k-q 429ed): open the exact signed stream URL in the
-  // phone browser. Browser plays -> app/ExoPlayer stack issue. Browser
-  // also 429 -> CDN rejecting this IP/device regardless of app.
+  // Browser isolation test URLs are saved into the diagnostics record
+  // (Settings > Diagnostics) — never shown in the normal player UI.
   const pickTestStream = (pool: 'play' | 'download') => {
     const directPool = streams.filter((st) => st.origin === 'direct'
       && (pool === 'download' ? st.pool === 'download' : st.pool !== 'download'));
@@ -476,75 +550,35 @@ export default function PlayerScreen({ route, navigation }: any) {
   const testDownloadStream = pickTestStream('download');
   const providerPageUrl = p.detailPath
     ? `https://moviebox.ph/movies/detail/${String(p.detailPath).replace(/^\/+/, '')}` : null;
-  const openInBrowser = (url?: string | null) => {
-    if (!url) { Alert.alert('Browser test', 'No URL resolved yet for this test.'); return; }
-    Linking.openURL(parseMediaUrl(url).uri).catch(() =>
-      Alert.alert('Browser test', 'Could not open the browser for this URL.'));
-  };
-  const copyStreamUrl = () => {
-    const url = testPlayStream?.url;
-    if (!url) { Alert.alert('Browser test', 'No stream URL resolved yet.'); return; }
-    // No clipboard dependency: share sheet includes Copy on Android.
-    Share.share({ message: parseMediaUrl(url).uri }).catch(() => {});
-  };
-  const browserTestButtons = (dark: boolean) => (
-    <View style={{ marginTop: 18, paddingHorizontal: dark ? 0 : 24, gap: 10 }}>
-      <Text style={{ color: dark ? '#fff' : colors.text, fontWeight: '800', fontSize: 14 }}>
-        Browser test (diagnostic only)
-      </Text>
-      <Text style={{ color: dark ? 'rgba(255,255,255,0.8)' : colors.muted, fontSize: 12, lineHeight: 17 }}>
-        If browser plays: app stack issue. If browser 429: CDN rejecting this IP/device.
-      </Text>
-      {[
-        { label: `Test: Open stream in browser${testPlayStream?.resolution ? ` (${testPlayStream.resolution}p play-pool)` : ''}`,
-          onPress: () => openInBrowser(testPlayStream?.url), show: !!testPlayStream },
-        { label: `Test: Open download link in browser${testDownloadStream?.resolution ? ` (${testDownloadStream.resolution}p download-pool)` : ''}`,
-          onPress: () => openInBrowser(testDownloadStream?.url), show: !!testDownloadStream },
-        { label: 'Test: Copy stream URL', onPress: copyStreamUrl, show: !!testPlayStream },
-        { label: 'Test: Open provider page in browser', onPress: () => openInBrowser(providerPageUrl), show: !!providerPageUrl },
-      ].filter((b) => b.show).map((b) => (
-        <Pressable key={b.label} onPress={b.onPress}
-          style={{ paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, alignItems: 'center',
-            backgroundColor: dark ? 'rgba(255,255,255,0.14)' : colors.surface,
-            borderWidth: 1, borderColor: dark ? 'rgba(255,255,255,0.3)' : colors.border }}>
-          <Text style={{ color: dark ? '#fff' : colors.text, fontWeight: '700', textAlign: 'center' }}>{b.label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-  if (needsResolve && !resolutionReady) return <View style={{ flex: 1, backgroundColor: '#000' }}>
-    <Loading label="Resolving direct connection…" /></View>;
-  if (needsResolve && !probeDone && streams.length) return <View style={{ flex: 1, backgroundColor: '#000' }}>
-    <Loading label="Testing stream connection…" /></View>;
-  if (needsResolve && playback.isLoading && !direct?.streams.length) return <View style={{ flex: 1, backgroundColor: '#000' }}>
-    <Loading label="Resolving stream…" /></View>;
-  if (!streams.length) return (
+  // Save diagnostics for Settings > Diagnostics on failure/no-stream.
+  // The user only ever sees the friendly message + Retry below.
+  const noStreams = needsResolve && resolutionReady && probeDone && !streams.length;
+  useEffect(() => {
+    if (!failed && !noStreams) return;
+    store.setDiagnostics({
+      text: diagnosticsText(failed ?? 'No streams resolved.'),
+      savedAt: Date.now(),
+      streamUrl: testPlayStream ? parseMediaUrl(testPlayStream.url).uri : undefined,
+      downloadUrl: testDownloadStream ? parseMediaUrl(testDownloadStream.url).uri : undefined,
+      providerUrl: providerPageUrl ?? undefined,
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failed, noStreams]);
+
+  if (needsResolve && (!resolutionReady || (!probeDone && streams.length)
+      || (playback.isLoading && !direct?.streams.length))) return (
+    <View style={{ flex: 1, backgroundColor: '#000' }}><Loading /></View>);
+  if (!streams.length || failed) return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 32 }}>
-        <ErrorState message="No playable source was returned for this title (direct or server)." onRetry={retryAll} />
-        <Text selectable style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 24, marginTop: 8 }}>
-          {diagnosticsText()}
-        </Text>
-        <Pressable onPress={() => Share.share({ message: diagnosticsText() }).catch(() => {})}
-          style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Copy / Share diagnostics</Text>
+      {isLive ? (
+        <Pressable hitSlop={10} onPress={() => navigation.goBack()}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingTop: insets.top + 12 }}>
+          <Ionicons name="arrow-back" size={22} color={colors.text} />
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Back</Text>
         </Pressable>
-        {browserTestButtons(false)}
-      </ScrollView>
-    </View>);
-  if (failed) return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 32 }}>
-        <ErrorState message={failed} onRetry={retryAll} />
-        <Text selectable style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 24, marginTop: 8 }}>
-          {diagnosticsText()}
-        </Text>
-        <Pressable onPress={() => Share.share({ message: diagnosticsText() }).catch(() => {})}
-          style={{ alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.accent }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '700' }}>Copy / Share diagnostics</Text>
-        </Pressable>
-        {browserTestButtons(false)}
-      </ScrollView>
+      ) : null}
+      <ErrorState message={failed ?? "This title couldn't play right now. Check your connection and try again."}
+        onRetry={retryAll} />
     </View>);
 
   const menuButton = (icon: string, label: string, target: Exclude<Menu, null>) => (
@@ -555,8 +589,44 @@ export default function PlayerScreen({ route, navigation }: any) {
     </Pressable>
   );
 
+  const seasons = (detail?.seasons ?? []).filter((x) => x.maxEpisode > 0);
+  const activeSeason = selectedSeason ?? (season || seasons.find((x) => x.season > 0)?.season || seasons[0]?.season || 0);
+  const activeMaxEpisode = seasons.find((x) => x.season === activeSeason)?.maxEpisode ?? p.maxEpisode ?? 0;
+  const metaLine = detail ? [detail.year, detail.duration, detail.contentRating, detail.country,
+    (detail.genres ?? []).slice(0, 3).join(' • ')].filter(Boolean).join('  •  ') : '';
+  const doDownload = async () => {
+    if (!detail) { Alert.alert('MaxMovies', 'Title details are still loading — try again in a moment.'); return; }
+    setDownloading(true);
+    try { Alert.alert('MaxMovies', await startDownload(detail, season, episode,
+      p.downloadKind ?? (detail.isSeries ? 'series' : 'movie'))); }
+    catch { Alert.alert('MaxMovies', 'Download could not be started. Check your connection and retry.'); }
+    finally { setDownloading(false); }
+  };
+  const qualityLabel = current?.resolution ? `${current.resolution}p` : (current?.label || 'Quality');
+  const availableQualities = [...new Set(effectiveStreams.map((st) => st.resolution).filter(Boolean))]
+    .sort((a, b) => a - b);
+  const pickQuality = (q: QualityPreference) => {
+    pendingSeekRef.current = positionRef.current;
+    setQualityPref(q); store.setQuality(q).catch(() => {});
+    triedRef.current.clear(); loadedUrlRef.current = null; setAttempts([]);
+    setSourceIdx(0); setFailed(null); setMenu(null); showControls();
+  };
+  const doShare = () => shareTitle({ id: p.id, title: detail?.title || p.title,
+    year: detail?.year, rating: detail?.rating, isSeries: !!p.isSeries, season, episode });
+  const actionBtn = (icon: string, label: string, onPress: () => void) => (
+    <Pressable onPress={onPress} style={{ alignItems: 'center', minWidth: 62, paddingVertical: 10,
+      borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
+      <Ionicons name={icon as any} size={21} color={colors.accent} />
+      <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700', marginTop: 3 }}>{label}</Text>
+    </Pressable>
+  );
+
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}>
+    <View style={{ flex: 1, backgroundColor: isFullscreen ? '#000' : colors.bg }}>
+      <StatusBar hidden={isFullscreen} barStyle="light-content" backgroundColor="#000" />
+      <View style={isFullscreen
+        ? { flex: 1, backgroundColor: '#000', position: 'relative' }
+        : { width: '100%', aspectRatio: 16 / 9, marginTop: insets.top, backgroundColor: '#000', position: 'relative' }}>
       <PlayerErrorBoundary key={boundaryKey} onError={(message) => advanceOrFail(message)}>
         <VideoView player={player} style={{ flex: 1, backgroundColor: '#000' }}
           nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
@@ -572,12 +642,14 @@ export default function PlayerScreen({ route, navigation }: any) {
         }} />
 
       {statusText ? (
-        <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, top: '46%', alignItems: 'center' }}>
-          <Text style={{ color: '#fff', backgroundColor: 'rgba(0,0,0,0.72)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, fontWeight: '700', textAlign: 'center' }}>{statusText}</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
+          alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' }}>
+          <ActivityIndicator color={colors.accent} size="large" />
+          <Text style={{ color: '#fff', marginTop: 10, fontWeight: '700' }}>Loading…</Text>
         </View>
       ) : null}
       {cue ? (
-        <View pointerEvents="none" style={[styles.cueWrap, { bottom: controlsVisible && !locked ? 118 : 36 }]}>
+        <View pointerEvents="none" style={[styles.cueWrap, { bottom: controlsVisible && !locked ? (isFullscreen ? 118 : 92) : 28 }]}>
           <Text style={styles.cue}>{cue.text}</Text>
         </View>
       ) : null}
@@ -592,8 +664,8 @@ export default function PlayerScreen({ route, navigation }: any) {
       ) : controlsVisible ? (
         <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           {/* top bar */}
-          <View style={styles.topBar}>
-            <Pressable hitSlop={10} onPress={() => navigation.goBack()}>
+          <View style={[styles.topBar, { paddingTop: isFullscreen ? 20 : 10, paddingBottom: isFullscreen ? 26 : 14 }]}>
+            <Pressable hitSlop={10} onPress={() => { if (isFullscreen) exitFullscreen(); else navigation.goBack(); }}>
               <Ionicons name="arrow-back" size={27} color="#fff" />
             </Pressable>
             <View style={{ flex: 1 }}>
@@ -602,8 +674,16 @@ export default function PlayerScreen({ route, navigation }: any) {
                 <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 }}>
                   Season {season} • Episode {episode}
                 </Text>
+              ) : isLive ? (
+                <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 12, marginTop: 1, fontWeight: '700' }}>
+                  ● LIVE{p.liveCategory ? `  •  ${p.liveCategory}` : ''}
+                </Text>
               ) : null}
             </View>
+            {p.id ? (
+              <Pressable hitSlop={10} onPress={doShare}>
+                <Ionicons name="share-social-outline" size={23} color="#fff" />
+              </Pressable>) : null}
             <Pressable hitSlop={10} onPress={() => { setLocked(true); setMenu(null); setControlsVisible(false); }}>
               <Ionicons name="lock-open-outline" size={23} color="#fff" />
             </Pressable>
@@ -611,21 +691,24 @@ export default function PlayerScreen({ route, navigation }: any) {
 
           {/* center transport */}
           <View pointerEvents="box-none" style={styles.centerRow}>
+            {!isLive ? (
             <Pressable hitSlop={14} onPress={() => safeSeek(-10)} style={styles.centerBtn}>
               <Ionicons name="play-back" size={34} color="#fff" />
               <Text style={styles.centerLabel}>10</Text>
-            </Pressable>
+            </Pressable>) : null}
             <Pressable hitSlop={14} onPress={safeTogglePlay} style={styles.playBtn}>
               <Ionicons name={isPlaying ? 'pause' : 'play'} size={44} color="#fff" />
             </Pressable>
+            {!isLive ? (
             <Pressable hitSlop={14} onPress={() => safeSeek(10)} style={styles.centerBtn}>
               <Ionicons name="play-forward" size={34} color="#fff" />
               <Text style={styles.centerLabel}>10</Text>
-            </Pressable>
+            </Pressable>) : null}
           </View>
 
           {/* bottom controls */}
-          <View style={styles.bottomBar}>
+          <View style={[styles.bottomBar, { paddingTop: isFullscreen ? 22 : 12, paddingBottom: isFullscreen ? 26 : 8 }]}>
+            {!isLive ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={styles.timeText}>{fmtTime(displaySec)}</Text>
               <View style={styles.seekTrack}
@@ -637,14 +720,23 @@ export default function PlayerScreen({ route, navigation }: any) {
                 <View style={[styles.seekThumb, { left: `${progressRatio * 100}%`, backgroundColor: colors.accent }]} />
               </View>
               <Text style={styles.timeText}>{duration ? fmtTime(duration) : '--:--'}</Text>
-            </View>
+            </View>) : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
+              {isLive ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{ backgroundColor: colors.live, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7 }}>
+                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '900' }}>● LIVE</Text>
+                  </View>
+                  {p.liveCategory ? (
+                    <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 12.5, fontWeight: '700' }}>{p.liveCategory}</Text>
+                  ) : null}
+                </View>
+              ) : (
               <View style={{ flexDirection: 'row', gap: 18 }}>
-                {menuButton('settings-outline', current?.label || 'Quality', 'quality')}
+                {menuButton('settings-outline', qualityLabel, 'quality')}
                 {menuButton('chatbubble-ellipses-outline', subtitle ? (subtitle.language || subtitle.code) : 'Subtitles', 'subtitles')}
                 {menuButton('speedometer-outline', `${speed}x`, 'speed')}
-                {menuButton('globe-outline', 'Browser test', 'browser')}
-              </View>
+              </View>)}
               <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
                 {hasNext ? (
                   <Pressable hitSlop={8} onPress={() => navigation.replace('Player', { ...p, episode: episode + 1, resumeSec: 0 })}
@@ -663,21 +755,23 @@ export default function PlayerScreen({ route, navigation }: any) {
 
           {/* menus */}
           {menu ? (
-            <View style={styles.menuSheet}>
+            <View style={[styles.menuSheet, { bottom: isFullscreen ? 118 : 6, maxHeight: isFullscreen ? undefined : '94%' }]}>
               <Text style={styles.menuTitle}>
-                {menu === 'quality' ? 'Quality / Source' : menu === 'subtitles' ? 'Subtitles' : menu === 'browser' ? 'Browser test' : 'Playback speed'}
+                {menu === 'quality' ? 'Quality' : menu === 'subtitles' ? 'Subtitles' : 'Playback speed'}
               </Text>
-              {menu === 'browser' ? browserTestButtons(true) : (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {menu === 'quality' ? effectiveStreams.map((s, i) => (
-                  <Pressable key={s.id || i}
-                    onPress={() => { triedRef.current.clear(); loadedUrlRef.current = null; setAttempts([]); setSourceIdx(i); setFailed(null); setMenu(null); showControls(); }}
-                    style={[styles.chip, { backgroundColor: i === sourceIdx ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
-                    <Text style={{ color: '#fff', fontWeight: '700' }}>
-                      {s.label || s.format}{s.origin ? ` • ${s.origin}` : ''}{s.size ? ` • ${(s.size / 1048576).toFixed(0)} MB` : ''}
-                    </Text>
+                {menu === 'quality' ? (<>
+                  <Pressable onPress={() => pickQuality('auto')}
+                    style={[styles.chip, { backgroundColor: qualityPref === 'auto' ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
+                    <Text style={{ color: '#fff', fontWeight: '700' }}>Auto</Text>
                   </Pressable>
-                )) : menu === 'subtitles' ? (
+                  {availableQualities.map((res) => (
+                    <Pressable key={res} onPress={() => pickQuality(res as QualityPreference)}
+                      style={[styles.chip, { backgroundColor: qualityPref === res ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
+                      <Text style={{ color: '#fff', fontWeight: '700' }}>{res}p</Text>
+                    </Pressable>
+                  ))}
+                </>) : menu === 'subtitles' ? (
                   subtitles.length ? <>
                     <Pressable onPress={() => { setSubtitle(null); setMenu(null); showControls(); }}
                       style={[styles.chip, { backgroundColor: !subtitle ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
@@ -690,7 +784,7 @@ export default function PlayerScreen({ route, navigation }: any) {
                         <Text style={{ color: '#fff', fontWeight: '700' }}>{s.language || s.code}</Text>
                       </Pressable>
                     ))}
-                  </> : <Text style={{ color: 'rgba(255,255,255,0.8)' }}>No subtitles returned for this source.</Text>
+                  </> : <Text style={{ color: 'rgba(255,255,255,0.8)' }}>No subtitles available.</Text>
                 ) : SPEEDS.map((rate) => (
                   <Pressable key={rate} onPress={() => setPlaybackSpeed(rate)}
                     style={[styles.chip, { backgroundColor: speed === rate ? colors.accent : 'rgba(255,255,255,0.14)' }]}>
@@ -698,10 +792,124 @@ export default function PlayerScreen({ route, navigation }: any) {
                   </Pressable>
                 ))}
               </View>
-              )}
             </View>
           ) : null}
         </View>
+      ) : null}
+      </View>
+
+      {!isFullscreen ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 36 }}>
+          <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+            <Text style={{ color: colors.text, fontSize: 21, fontWeight: '800' }}>{detail?.title || p.title}</Text>
+            {p.isSeries && episode ? (
+              <Text style={{ color: colors.accent, fontWeight: '700', marginTop: 3 }}>
+                Season {season} • Episode {episode}{hasNext ? `  •  Next: E${episode + 1}` : ''}
+              </Text>) : null}
+            {isLive ? (
+              <Text style={{ color: colors.live, fontWeight: '800', marginTop: 5 }}>
+                ● Live now{p.liveCategory ? `  •  ${p.liveCategory}` : ''}
+              </Text>
+            ) : null}
+            {metaLine ? <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 5 }}>{metaLine}</Text> : null}
+            {detail?.rating && detail.rating !== '0' ? (
+              <Text style={{ color: colors.text, fontWeight: '700', marginTop: 5 }}>★ {detail.rating}</Text>) : null}
+          </View>
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, marginTop: 14 }}>
+            {!isLive ? actionBtn('settings-outline', qualityLabel, () => { setMenu('quality'); setControlsVisible(true); }) : null}
+            {!isLive ? actionBtn('chatbubble-ellipses-outline', subtitle ? (subtitle.language || subtitle.code) : 'Subtitles', () => { setMenu('subtitles'); setControlsVisible(true); }) : null}
+            {!isLive ? actionBtn('speedometer-outline', `${speed}x Speed`, () => { setMenu('speed'); setControlsVisible(true); }) : null}
+            {isLive ? actionBtn('arrow-back-outline', 'Channels', () => navigation.goBack()) : null}
+            {detail ? actionBtn('download-outline', downloading ? 'Starting…' : 'Download', doDownload) : null}
+            {detail ? actionBtn(inList ? 'checkmark' : 'add', 'My List', async () => setInList(await store.toggleMyList(detail))) : null}
+            {hasNext ? actionBtn('play-skip-forward-outline', 'Next Ep',
+              () => navigation.replace('Player', { ...p, episode: episode + 1, resumeSec: 0 })) : null}
+            {p.id ? actionBtn('share-social-outline', 'Share', doShare) : null}
+            {actionBtn('expand-outline', 'Fullscreen', toggleFullscreen)}
+          </View>
+
+          {seasons.length ? (
+            <View>
+              <SectionHeader title="Episodes" />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
+                {seasons.map((x) => (
+                  <Pressable key={x.season} onPress={() => setSelectedSeason(x.season)}
+                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18,
+                      backgroundColor: x.season === activeSeason ? colors.accent : colors.surface,
+                      borderWidth: 1, borderColor: colors.border }}>
+                    <Text style={{ color: x.season === activeSeason ? colors.onAccent : colors.text, fontWeight: '700' }}>
+                      Season {x.season}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 12 }}>
+                {Array.from({ length: activeMaxEpisode }, (_, i) => i + 1).map((ep) => {
+                  const active = activeSeason === season && ep === episode;
+                  return (
+                    <Pressable key={ep} disabled={active}
+                      onPress={() => navigation.replace('Player',
+                        { ...p, season: activeSeason, episode: ep, maxEpisode: activeMaxEpisode, resumeSec: 0 })}
+                      style={{ minWidth: 48, paddingVertical: 9, borderRadius: 12, alignItems: 'center',
+                        backgroundColor: active ? colors.accent : colors.surface,
+                        borderWidth: 1, borderColor: active ? colors.accent : colors.border }}>
+                      <Text style={{ color: active ? colors.onAccent : colors.text, fontWeight: '700' }}>
+                        {active ? `▶ ${ep}` : ep}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {detail?.description ? (
+            <View>
+              <SectionHeader title="Synopsis" />
+              <Text style={{ color: colors.muted, lineHeight: 21, paddingHorizontal: 16 }}>{detail.description}</Text>
+            </View>
+          ) : null}
+
+          {detail?.cast?.length ? (
+            <View>
+              <SectionHeader title="Cast" />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 16, gap: 14 }}>
+                {detail.cast.map((member) => (
+                  <Pressable key={member.staffId + member.name} style={{ width: 76, alignItems: 'center' }}
+                    onPress={() => navigation.navigate('CastProfile',
+                      { member, fromTitleId: detail.id, fromTitle: detail.title })}>
+                    {member.avatar
+                      ? <Image source={{ uri: member.avatar }} style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.card }} />
+                      : <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
+                          <Ionicons name="person-outline" size={26} color={colors.muted} /></View>}
+                    <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '600', textAlign: 'center', marginTop: 6 }}>{member.name}</Text>
+                    {member.character ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, textAlign: 'center' }}>{member.character}</Text> : null}
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {detail?.related?.length ? (
+            <View>
+              <SectionHeader title="More Like This" />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
+                {detail.related.map((item) => (
+                  <PosterCard key={item.id} item={item}
+                    onPress={() => navigation.navigate('Details', { id: item.id })} />
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {!detail && !p.id ? (
+            <Text style={{ color: colors.muted, paddingHorizontal: 16, marginTop: 14, lineHeight: 20 }}>
+              Tap the expand button for fullscreen. Back returns here first, then leaves the player.
+            </Text>
+          ) : null}
+        </ScrollView>
       ) : null}
     </View>
   );
