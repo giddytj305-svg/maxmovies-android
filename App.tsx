@@ -17,6 +17,7 @@ import { LiveTVScreen, LivePlayerScreen } from './src/screens/LiveTvScreen';
 import MusicScreen from './src/screens/MusicScreen';
 import MusicPlayerScreen from './src/screens/MusicPlayerScreen';
 import DramaScreen from './src/screens/DramaScreen';
+import OfflineDramaScreen from './src/screens/OfflineDramaScreen';
 import { NovelsScreen, NovelChaptersScreen, ReaderScreen, NewsScreen, NewsArticleScreen } from './src/screens/ReadingScreens';
 import { MyListScreen, HistoryScreen, DownloadsScreen, ProfileScreen, SettingsScreen } from './src/screens/LibraryScreens';
 import { updateService } from './src/api/updateService';
@@ -162,6 +163,7 @@ function Root() {
         <Stack.Screen name="Music" component={MusicScreen} />
         <Stack.Screen name="MusicPlayer" component={MusicPlayerScreen} />
         <Stack.Screen name="Drama" component={DramaScreen} />
+        <Stack.Screen name="OfflineDrama" component={OfflineDramaScreen} />
         <Stack.Screen name="Novels" component={NovelsScreen} />
         <Stack.Screen name="NovelChapters" component={NovelChaptersScreen} />
         <Stack.Screen name="Reader" component={ReaderScreen} />

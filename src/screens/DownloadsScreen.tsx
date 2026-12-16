@@ -31,6 +31,21 @@ const KIND_ICON: Record<DownloadKind, string> = {
   movie: 'film-outline', series: 'tv-outline', music: 'musical-notes-outline', drama: 'phone-portrait-outline',
 };
 
+// One folder per series/drama title: episodes live inside it, never as
+// separate top-level cards (Max, 2026-12-17). Grouping is UI-only by
+// kind + title id (fallback normalized title for legacy records) — the
+// download engine/storage records are untouched.
+interface Folder {
+  key: string;
+  kind: 'series' | 'drama';
+  title: string;
+  cover: string;
+  records: DownloadRecord[];
+  totalBytes: number;
+  completed: number;
+  updatedAt: number;
+}
+
 function formatBytes(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return '0 MB';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -47,6 +62,20 @@ function formatEta(d: DownloadRecord): string {
   if (sec < 3600) return ` • ${Math.ceil(sec / 60)}m left`;
   return ` • ${(sec / 3600).toFixed(1)}h left`;
 }
+function statusLine(d: DownloadRecord): string {
+  const downloaded = d.downloadedBytes ?? Math.round((d.sizeBytes || 0) * (d.progress || 0));
+  if (d.status === 'completed') return `Offline ready • ${formatBytes(d.sizeBytes)}`;
+  if (d.status === 'downloading') {
+    return `${Math.round((d.progress || 0) * 100)}% • ${formatBytes(downloaded)} / ${formatBytes(d.sizeBytes)}`
+      + `${d.speedBytesPerSec ? ` • ${formatBytes(d.speedBytesPerSec)}/s` : ''}${formatEta(d)}`;
+  }
+  if (d.status === 'paused') {
+    return d.pauseReason === 'wifi'
+      ? `Waiting for Wi-Fi • ${Math.round((d.progress || 0) * 100)}%`
+      : `Paused • ${Math.round((d.progress || 0) * 100)}% • ${formatBytes(downloaded)}`;
+  }
+  return 'Failed — retry on a stable connection';
+}
 
 export function DownloadsScreen({ navigation }: any) {
   const { colors } = useTheme();
@@ -58,6 +87,7 @@ export function DownloadsScreen({ navigation }: any) {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<SortMode>('recent');
   const [showSettings, setShowSettings] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     const [records, nextSettings] = await Promise.all([
@@ -68,8 +98,6 @@ export function DownloadsScreen({ navigation }: any) {
     setStorage(await getDownloadStorageInfo(records));
   }, []);
   useFocusEffect(useCallback(() => {
-    // Auto-delete is applied here, after playback has ended and Max is
-    // back in Downloads — never while the local file is playing.
     cleanupWatchedDownloads().catch(() => 0).then(() => load()).catch(() => {});
   }, [load]));
   useEffect(() => onDownloadsChanged(() => { load().catch(() => {}); }), [load]);
@@ -80,23 +108,52 @@ export function DownloadsScreen({ navigation }: any) {
     load().catch(() => {});
   };
 
-  const sorted = useMemo(() => [...items].sort((a, b) => {
-    if (sort === 'title') return a.title.localeCompare(b.title);
-    if (sort === 'size') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
-    return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt);
-  }), [items, sort]);
-  const visible = sorted.filter((d) => filter === 'all' || downloadKindOf(d) === filter);
-  const active = visible.filter((d) => d.status !== 'completed');
-  const completed = visible.filter((d) => d.status === 'completed');
-  const completedGroups = (Object.keys(KIND_LABEL) as DownloadKind[])
-    .map((kind) => ({ kind, records: completed.filter((d) => downloadKindOf(d) === kind) }))
-    .filter((g) => g.records.length);
+  const visible = useMemo(
+    () => items.filter((d) => filter === 'all' || downloadKindOf(d) === filter),
+    [items, filter],
+  );
+
+  // Split visible records into series/drama folders + compact single rows.
+  const { folders, singles } = useMemo(() => {
+    const map = new Map<string, Folder>();
+    const single: DownloadRecord[] = [];
+    for (const d of visible) {
+      const kind = downloadKindOf(d);
+      if (kind !== 'series' && kind !== 'drama') { single.push(d); continue; }
+      const key = `${kind}:${d.id || d.title.trim().toLowerCase()}`;
+      const folder = map.get(key) ?? {
+        key, kind, title: d.title, cover: d.cover, records: [],
+        totalBytes: 0, completed: 0, updatedAt: 0,
+      };
+      folder.records.push(d);
+      folder.totalBytes += d.sizeBytes || 0;
+      if (d.status === 'completed') folder.completed += 1;
+      folder.updatedAt = Math.max(folder.updatedAt, d.updatedAt || d.createdAt || 0);
+      if (!folder.cover && d.cover) folder.cover = d.cover;
+      map.set(key, folder);
+    }
+    const folderList = [...map.values()];
+    for (const f of folderList) {
+      f.records.sort((a, b) => (a.season - b.season) || (a.episode - b.episode));
+    }
+    const bySort = (a: { title: string; totalBytes?: number; sizeBytes?: number; updatedAt?: number; createdAt?: number },
+      b: typeof a) => {
+      if (sort === 'title') return a.title.localeCompare(b.title);
+      if (sort === 'size') return (b.totalBytes ?? b.sizeBytes ?? 0) - (a.totalBytes ?? a.sizeBytes ?? 0);
+      return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+    };
+    folderList.sort(bySort);
+    single.sort(bySort);
+    return { folders: folderList, singles: single };
+  }, [visible, sort]);
+
   const storageRatio = storage?.totalBytes
     ? Math.min(1, storage.usedBytes / storage.totalBytes) : 0;
+  const completedCount = visible.filter((d) => d.status === 'completed').length;
 
   const confirmDelete = (d: DownloadRecord) => Alert.alert(
     d.status === 'completed' ? 'Delete download?' : 'Cancel download?',
-    `${d.title} will be removed from this phone.`,
+    `${d.title}${d.episode ? ` S${d.season || 1} E${d.episode}` : ''} will be removed from this phone.`,
     [
       { text: 'Keep', style: 'cancel' },
       {
@@ -106,103 +163,168 @@ export function DownloadsScreen({ navigation }: any) {
       },
     ],
   );
+  const confirmDeleteFolder = (f: Folder) => Alert.alert(
+    `Delete ${f.title}?`,
+    `All ${f.records.length} downloaded episode(s) (${formatBytes(f.totalBytes)}) will be removed from this phone.`,
+    [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Delete folder', style: 'destructive',
+        onPress: async () => {
+          for (const d of f.records) {
+            await (d.status === 'completed' ? deleteDownload(d.key) : cancelDownload(d.key)).catch(() => {});
+          }
+        },
+      },
+    ],
+  );
   const resume = async (d: DownloadRecord) => {
     const message = await resumeDownload(d.key).catch(() => 'Download could not be resumed.');
     if (message && !/resumed|started/i.test(message)) Alert.alert('MaxMovies', message);
   };
-  const playOffline = (d: DownloadRecord) => navigation.navigate('Player', {
-    id: d.id, detailPath: d.detailPath, title: d.title, cover: d.cover,
-    isSeries: downloadKindOf(d) === 'series' || downloadKindOf(d) === 'drama',
-    season: d.season, episode: d.episode, localUri: d.fileUri,
-    downloadKind: downloadKindOf(d), downloadKey: d.key,
-  });
+  const playOffline = (d: DownloadRecord, folder?: Folder) => {
+    if (downloadKindOf(d) === 'drama') {
+      const episodes = (folder?.records ?? [d])
+        .filter((r) => r.status === 'completed' && r.fileUri)
+        .map((r) => ({
+          key: r.key, title: r.title, season: r.season, episode: r.episode,
+          fileUri: r.fileUri, label: r.label, cover: r.cover,
+        }));
+      const index = Math.max(0, episodes.findIndex((e) => e.key === d.key));
+      navigation.navigate('OfflineDrama', { title: d.title, cover: d.cover, episodes, index });
+      return;
+    }
+    navigation.navigate('Player', {
+      id: d.id, detailPath: d.detailPath, title: d.title, cover: d.cover,
+      isSeries: downloadKindOf(d) === 'series',
+      season: d.season, episode: d.episode, localUri: d.fileUri,
+      downloadKind: downloadKindOf(d), downloadKey: d.key,
+    });
+  };
 
-  const actionButton = (
-    label: string, icon: string, onPress: () => void, primary = false, danger = false,
-  ) => (
-    <Pressable onPress={onPress} style={{
-      flexDirection: 'row', alignItems: 'center', gap: 6,
-      paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20,
+  // Small round icon button — necessary actions only, compact rows.
+  const iconBtn = (icon: string, label: string, onPress: () => void, primary = false, danger = false) => (
+    <Pressable onPress={onPress} hitSlop={6} accessibilityLabel={label} style={{
+      width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
       backgroundColor: primary ? colors.accent : colors.surface,
       borderWidth: 1, borderColor: primary ? colors.accent : colors.border,
     }}>
-      <Ionicons name={icon as any} size={16} color={primary ? '#fff' : danger ? colors.danger : colors.text} />
-      <Text style={{ color: primary ? '#fff' : danger ? colors.danger : colors.text, fontWeight: '800', fontSize: 12 }}>
-        {label}
-      </Text>
+      <Ionicons name={icon as any} size={16}
+        color={primary ? '#fff' : danger ? colors.danger : colors.text} />
     </Pressable>
   );
+  const recordActions = (d: DownloadRecord, folder?: Folder) => (
+    <View style={{ flexDirection: 'row', gap: 7 }}>
+      {d.status === 'completed' ? iconBtn('play', 'Watch offline', () => playOffline(d, folder), true) : null}
+      {d.status === 'downloading' ? iconBtn('pause', 'Pause', () => pauseDownload(d.key)) : null}
+      {d.status === 'paused' || d.status === 'failed'
+        ? iconBtn('play', d.status === 'failed' ? 'Retry' : 'Resume', () => resume(d), true) : null}
+      {iconBtn('trash-outline', 'Delete', () => confirmDelete(d), false, true)}
+    </View>
+  );
+  const progressBar = (d: DownloadRecord) => (d.status !== 'completed' ? (
+    <View style={{ height: 4, backgroundColor: colors.border, borderRadius: 2, marginTop: 6 }}>
+      <View style={{
+        height: 4, borderRadius: 2, backgroundColor: colors.accent,
+        width: `${Math.max(0, Math.min(100, Math.round((d.progress || 0) * 100)))}%`,
+      }} />
+    </View>
+  ) : null);
+  const thumb = (cover: string, kind: DownloadKind, w = 42, h = 60) => (cover ? (
+    <Image source={{ uri: cover }} style={{
+      width: w, height: h, borderRadius: 8, backgroundColor: colors.surface,
+    }} resizeMode="cover" />
+  ) : (
+    <View style={{
+      width: w, height: h, borderRadius: 8, backgroundColor: colors.surface,
+      alignItems: 'center', justifyContent: 'center',
+    }}>
+      <Ionicons name={KIND_ICON[kind] as any} size={20} color={colors.accent} />
+    </View>
+  ));
 
-  const renderCard = (d: DownloadRecord) => {
+  // Compact movie/music row.
+  const renderSingle = (d: DownloadRecord) => {
     const kind = downloadKindOf(d);
-    const downloaded = d.downloadedBytes ?? Math.round((d.sizeBytes || 0) * (d.progress || 0));
-    const statusLine = d.status === 'completed'
-      ? `Offline ready • ${formatBytes(d.sizeBytes)}`
-      : d.status === 'downloading'
-        ? `${Math.round((d.progress || 0) * 100)}% • ${formatBytes(downloaded)} / ${formatBytes(d.sizeBytes)}`
-          + `${d.speedBytesPerSec ? ` • ${formatBytes(d.speedBytesPerSec)}/s` : ''}${formatEta(d)}`
-        : d.status === 'paused'
-          ? d.pauseReason === 'wifi'
-            ? `Waiting for Wi-Fi • ${Math.round((d.progress || 0) * 100)}%`
-            : `Paused • ${Math.round((d.progress || 0) * 100)}% • ${formatBytes(downloaded)}`
-          : 'Download failed — retry when your connection is stable';
     return (
       <View key={d.key} style={{
-        padding: 12, borderRadius: 18, borderWidth: 1, marginBottom: 12,
+        flexDirection: 'row', alignItems: 'center', gap: 10, padding: 9,
+        borderRadius: 14, borderWidth: 1, marginBottom: 8,
         backgroundColor: colors.card, borderColor: colors.border,
       }}>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          {d.cover ? (
-            <Image source={{ uri: d.cover }} style={{
-              width: kind === 'music' ? 72 : 58, height: kind === 'music' ? 72 : 84,
-              borderRadius: 12, backgroundColor: colors.surface,
-            }} resizeMode="cover" />
-          ) : (
-            <View style={{
-              width: 58, height: 84, borderRadius: 12, backgroundColor: colors.surface,
-              alignItems: 'center', justifyContent: 'center',
-            }}>
-              <Ionicons name={KIND_ICON[kind] as any} size={28} color={colors.accent} />
-            </View>
-          )}
+        {thumb(d.cover, kind, kind === 'music' ? 48 : 42, kind === 'music' ? 48 : 60)}
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 13.5 }}>{d.title}</Text>
+          <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
+            {KIND_LABEL[kind].replace(/s$/, '')} • {d.label || 'MP4'}{d.watchedAt ? ' • Watched' : ''}
+          </Text>
+          <Text style={{
+            color: d.status === 'completed' ? '#22C55E' : d.status === 'failed' ? colors.danger : colors.muted,
+            fontSize: 11, fontWeight: '700', marginTop: 2,
+          }}>{statusLine(d)}</Text>
+          {progressBar(d)}
+        </View>
+        {recordActions(d)}
+      </View>
+    );
+  };
+
+  // Series/drama folder: tap header to expand/collapse its episodes.
+  const renderFolder = (f: Folder) => {
+    const open = !!expanded[f.key];
+    const active = f.records.length - f.completed;
+    const meta = `${f.records.length} episode${f.records.length === 1 ? '' : 's'} • ${formatBytes(f.totalBytes)}`
+      + (active ? ` • ${active} downloading/paused` : ' • Offline ready');
+    return (
+      <View key={f.key} style={{
+        borderRadius: 14, borderWidth: 1, marginBottom: 8, overflow: 'hidden',
+        backgroundColor: colors.card, borderColor: colors.border,
+      }}>
+        <Pressable onPress={() => setExpanded((p) => ({ ...p, [f.key]: !p[f.key] }))}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 9 }}>
+          {thumb(f.cover, f.kind)}
           <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-              <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800', flex: 1 }}>{d.title}</Text>
-              <View style={{ backgroundColor: colors.surface, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 }}>
-                <Text style={{ color: colors.accent, fontSize: 10, fontWeight: '900' }}>
-                  {KIND_LABEL[kind].replace(/s$/, '').toUpperCase()}
-                </Text>
-              </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="folder-open-outline" size={14} color={colors.accent} />
+              <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 13.5, flex: 1 }}>
+                {f.title}
+              </Text>
             </View>
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>
-              {d.episode ? `S${d.season || 1} E${d.episode} • ` : ''}{d.label || 'MP4'}
-              {d.watchedAt ? ' • Watched' : ''}
+            <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
+              {f.kind === 'drama' ? 'Drama' : 'Series'} • {meta}
             </Text>
-            <Text style={{
-              color: d.status === 'completed' ? '#22C55E' : d.status === 'failed' ? colors.danger : colors.muted,
-              fontSize: 12, fontWeight: '700', marginTop: 5,
-            }}>{statusLine}</Text>
-            {d.status !== 'completed' ? (
-              <View style={{ height: 6, backgroundColor: colors.border, borderRadius: 3, marginTop: 10 }}>
-                <View style={{
-                  height: 6, borderRadius: 3, backgroundColor: colors.accent,
-                  width: `${Math.max(0, Math.min(100, Math.round((d.progress || 0) * 100)))}%`,
-                }} />
-              </View>
-            ) : null}
           </View>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 9, marginTop: 12, flexWrap: 'wrap' }}>
-          {d.status === 'completed'
-            ? actionButton(kind === 'music' ? 'Play Offline' : 'Watch Offline', 'play', () => playOffline(d), true)
-            : null}
-          {d.status === 'downloading'
-            ? actionButton('Pause', 'pause', () => pauseDownload(d.key)) : null}
-          {d.status === 'paused' || d.status === 'failed'
-            ? actionButton(d.status === 'failed' ? 'Retry' : 'Resume', 'play', () => resume(d), true) : null}
-          {actionButton(d.status === 'completed' ? 'Delete' : 'Cancel',
-            'trash-outline', () => confirmDelete(d), false, true)}
-        </View>
+          {iconBtn('trash-outline', 'Delete folder', () => confirmDeleteFolder(f), false, true)}
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+        </Pressable>
+        {open ? (
+          <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 9, paddingVertical: 4 }}>
+            {f.records.map((d) => (
+              <View key={d.key} style={{
+                flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 7,
+              }}>
+                <View style={{
+                  minWidth: 38, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 7,
+                  backgroundColor: colors.surface, alignItems: 'center',
+                }}>
+                  <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '900' }}>
+                    {`S${d.season || 1} E${d.episode}`}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{
+                    color: d.status === 'completed' ? '#22C55E' : d.status === 'failed' ? colors.danger : colors.muted,
+                    fontSize: 11, fontWeight: '700',
+                  }}>
+                    {d.label || 'MP4'} • {statusLine(d)}{d.watchedAt ? ' • Watched' : ''}
+                  </Text>
+                  {progressBar(d)}
+                </View>
+                {recordActions(d, f)}
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -210,15 +332,25 @@ export function DownloadsScreen({ navigation }: any) {
   const settingRow = (
     title: string, subtitle: string, value: boolean, onChange: (v: boolean) => void,
   ) => (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 }}>
       <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.text, fontWeight: '800' }}>{title}</Text>
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 3, lineHeight: 17 }}>{subtitle}</Text>
+        <Text style={{ color: colors.text, fontWeight: '800', fontSize: 13.5 }}>{title}</Text>
+        <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2, lineHeight: 15 }}>{subtitle}</Text>
       </View>
       <Switch value={value} onValueChange={onChange}
         trackColor={{ false: colors.border, true: colors.accent }} thumbColor="#fff" />
     </View>
   );
+
+  // Sections in a stable order; folders/singles already sorted within.
+  const sections: { kind: DownloadKind; folders: Folder[]; singles: DownloadRecord[] }[] =
+    (Object.keys(KIND_LABEL) as DownloadKind[])
+      .map((kind) => ({
+        kind,
+        folders: folders.filter((f) => f.kind === kind),
+        singles: singles.filter((d) => downloadKindOf(d) === kind),
+      }))
+      .filter((s) => s.folders.length || s.singles.length);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -230,84 +362,80 @@ export function DownloadsScreen({ navigation }: any) {
           <Pressable hitSlop={8} accessibilityLabel="Offline settings"
             onPress={() => setShowSettings((v) => !v)}
             style={{
-              width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+              width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
               backgroundColor: showSettings ? colors.accent : colors.card,
               borderWidth: 1, borderColor: colors.border,
             }}>
-            <Ionicons name="settings-outline" size={21} color={showSettings ? '#fff' : colors.text} />
+            <Ionicons name="settings-outline" size={19} color={showSettings ? '#fff' : colors.text} />
           </Pressable>
         )}
       />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 28 }}>
         <View style={{
-          borderRadius: 22, padding: 18, borderWidth: 1,
+          borderRadius: 16, padding: 12, borderWidth: 1,
           backgroundColor: colors.surface, borderColor: colors.accent,
         }}>
-          <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1 }}>
-            OFFLINE STORAGE
-          </Text>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 8 }}>
-            <Text style={{ color: colors.text, fontSize: 24, fontWeight: '900' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: colors.text, fontSize: 16, fontWeight: '900' }}>
               {formatBytes(storage?.usedBytes)} used
             </Text>
-            <Text style={{ color: '#22C55E', fontWeight: '800' }}>
+            <Text style={{ color: '#22C55E', fontWeight: '800', fontSize: 12 }}>
               {storage?.freeBytes != null ? `${formatBytes(storage.freeBytes)} free` : 'Free space unavailable'}
             </Text>
           </View>
-          <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.border, marginTop: 14 }}>
+          <View style={{ height: 5, borderRadius: 3, backgroundColor: colors.border, marginTop: 9 }}>
             <View style={{
-              height: 8, borderRadius: 4, backgroundColor: colors.accent,
+              height: 5, borderRadius: 3, backgroundColor: colors.accent,
               width: `${Math.max(storage?.usedBytes ? 2 : 0, storageRatio * 100)}%`,
             }} />
           </View>
-          <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>
-            {items.length} title(s) • {settings.wifiOnly ? 'Wi-Fi only ON' : 'Mobile data allowed'} • {storage?.locationLabel ?? 'App storage'}
+          <Text style={{ color: colors.muted, fontSize: 11, marginTop: 7 }}>
+            {items.length} download(s) • {settings.wifiOnly ? 'Wi-Fi only ON' : 'Mobile data allowed'} • {storage?.locationLabel ?? 'App storage'}
           </Text>
         </View>
 
         {showSettings ? (
           <View style={{
-            borderRadius: 20, paddingHorizontal: 16, paddingVertical: 6, marginTop: 14,
+            borderRadius: 16, paddingHorizontal: 13, paddingVertical: 4, marginTop: 10,
             borderWidth: 1, backgroundColor: colors.card, borderColor: colors.border,
           }}>
-            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', paddingTop: 14 }}>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '900', paddingTop: 10 }}>
               Offline Settings
             </Text>
-            <Text style={{ color: colors.text, fontWeight: '800', marginTop: 16, marginBottom: 10 }}>
+            <Text style={{ color: colors.text, fontWeight: '800', fontSize: 13, marginTop: 11, marginBottom: 8 }}>
               Download quality
             </Text>
-            <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap' }}>
+            <View style={{ flexDirection: 'row', gap: 7, flexWrap: 'wrap' }}>
               {QUALITY_OPTIONS.map((o) => (
                 <Pressable key={String(o.value)} onPress={() => patchSettings({ quality: o.value })}
                   style={{
-                    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1,
+                    paddingHorizontal: 13, paddingVertical: 7, borderRadius: 16, borderWidth: 1,
                     backgroundColor: settings.quality === o.value ? colors.accent : colors.surface,
                     borderColor: colors.border,
                   }}>
-                  <Text style={{ color: settings.quality === o.value ? '#fff' : colors.text, fontWeight: '800' }}>
+                  <Text style={{ color: settings.quality === o.value ? '#fff' : colors.text, fontWeight: '800', fontSize: 12.5 }}>
                     {o.label}
                   </Text>
                 </Pressable>
               ))}
             </View>
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
-              480p is the data-saver default. If a title does not offer the chosen quality,
-              the closest downloadable quality is used automatically.
+            <Text style={{ color: colors.muted, fontSize: 11, marginTop: 6 }}>
+              480p is the data-saver default; closest downloadable quality is used automatically.
             </Text>
             {settingRow('Wi-Fi only',
-              'New downloads wait for Wi-Fi. Active downloads pause on mobile data and resume on Wi-Fi.',
+              'Downloads wait/pause on mobile data and resume on Wi-Fi.',
               settings.wifiOnly, (v) => patchSettings({ wifiOnly: v }))}
             {settingRow('Auto-delete watched',
-              'Finished offline titles are removed when you next open Downloads, freeing space safely.',
+              'Finished offline titles are removed when you next open Downloads.',
               settings.autoDeleteWatched, (v) => patchSettings({ autoDeleteWatched: v }))}
-            <View style={{ paddingVertical: 13, borderTopWidth: 1, borderTopColor: colors.border }}>
-              <Text style={{ color: colors.text, fontWeight: '800' }}>Storage location</Text>
-              <Text style={{ color: colors.muted, fontSize: 12, marginTop: 3, lineHeight: 17 }}>
+            <View style={{ paddingVertical: 9, borderTopWidth: 1, borderTopColor: colors.border }}>
+              <Text style={{ color: colors.text, fontWeight: '800', fontSize: 13.5 }}>Storage location</Text>
+              <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2, lineHeight: 15 }}>
                 {storage?.locationLabel ?? 'App storage / Downloads'} — private to MaxMovies.
-                Android does not offer an SD-card choice for this storage; uninstalling the app deletes downloads.
+                Uninstalling the app deletes downloads.
               </Text>
             </View>
-            {completed.length ? (
+            {completedCount ? (
               <Pressable
                 onPress={() => Alert.alert('Delete completed downloads?',
                   filter === 'all'
@@ -321,10 +449,10 @@ export function DownloadsScreen({ navigation }: any) {
                     },
                   ])}
                 style={{
-                  marginBottom: 16, padding: 13, borderRadius: 22, alignItems: 'center',
+                  marginBottom: 12, padding: 10, borderRadius: 18, alignItems: 'center',
                   borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
                 }}>
-                <Text style={{ color: colors.danger, fontWeight: '900' }}>
+                <Text style={{ color: colors.danger, fontWeight: '900', fontSize: 13 }}>
                   Delete completed{filter === 'all' ? '' : ` ${KIND_LABEL[filter as DownloadKind]}`}
                 </Text>
               </Pressable>
@@ -333,30 +461,30 @@ export function DownloadsScreen({ navigation }: any) {
         ) : null}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 9, paddingVertical: 16 }}>
+          contentContainerStyle={{ gap: 7, paddingVertical: 12 }}>
           {FILTERS.map((f) => (
             <Pressable key={f.value} onPress={() => setFilter(f.value)}
               style={{
-                paddingHorizontal: 17, paddingVertical: 10, borderRadius: 20, borderWidth: 1,
+                paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1,
                 backgroundColor: filter === f.value ? colors.accent : colors.card,
                 borderColor: colors.border,
               }}>
-              <Text style={{ color: filter === f.value ? '#fff' : colors.text, fontWeight: '800' }}>
+              <Text style={{ color: filter === f.value ? '#fff' : colors.text, fontWeight: '800', fontSize: 12.5 }}>
                 {f.label}
               </Text>
             </Pressable>
           ))}
         </ScrollView>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', flex: 1 }}>
-            {active.length ? 'Downloading & Paused' : 'Offline Library'}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 9 }}>
+          <Text style={{ color: colors.text, fontSize: 15, fontWeight: '900', flex: 1 }}>
+            Offline Library
           </Text>
           {(['recent', 'title', 'size'] as SortMode[]).map((mode) => (
-            <Pressable key={mode} onPress={() => setSort(mode)} style={{ marginLeft: 12 }}>
+            <Pressable key={mode} onPress={() => setSort(mode)} style={{ marginLeft: 11 }}>
               <Text style={{
                 color: sort === mode ? colors.accent : colors.muted,
-                fontWeight: '800', fontSize: 12, textTransform: 'capitalize',
+                fontWeight: '800', fontSize: 11.5, textTransform: 'capitalize',
               }}>{mode}</Text>
             </Pressable>
           ))}
@@ -366,19 +494,15 @@ export function DownloadsScreen({ navigation }: any) {
           <EmptyState message={filter === 'all'
             ? 'No downloads yet. Download a movie, episode, music video or drama episode and it will live here for offline viewing.'
             : `No ${KIND_LABEL[filter as DownloadKind]} downloads yet. Only genuinely downloadable MP4 sources can be saved offline.`} />
-        ) : (
-          <>
-            {active.map(renderCard)}
-            {completedGroups.map((group) => (
-              <View key={group.kind}>
-                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '900', marginTop: 14, marginBottom: 12 }}>
-                  {KIND_LABEL[group.kind]}
-                </Text>
-                {group.records.map(renderCard)}
-              </View>
-            ))}
-          </>
-        )}
+        ) : sections.map((section) => (
+          <View key={section.kind}>
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '900', marginTop: 8, marginBottom: 8 }}>
+              {KIND_LABEL[section.kind]}
+            </Text>
+            {section.folders.map(renderFolder)}
+            {section.singles.map(renderSingle)}
+          </View>
+        ))}
       </ScrollView>
     </View>
   );

@@ -1,5 +1,6 @@
 import type { Title, Novel, NewsItem, LiveChannel, SportsMatch, SportsFeedEvent, StreamSource, CastMember, QualityPreference, DownloadKind, MusicItem } from './types';
 import type { DramaSeries } from './api/dramaDirect';
+import type { OfflineDramaEpisode } from './screens/OfflineDramaScreen';
 export type RootStackParamList = {
   Tabs: { screen?: string } | undefined;
   NotificationCenter: undefined;
@@ -29,6 +30,8 @@ export type RootStackParamList = {
   // Deep link maxmovies://drama/<id> supplies id only; Home/search pass
   // the series snapshot too so the first page paints without a lookup.
   Drama: { id?: string; episode?: number; series?: DramaSeries } | undefined;
+  // Downloaded drama folder playback: portrait full-screen vertical.
+  OfflineDrama: { title: string; cover?: string; episodes: OfflineDramaEpisode[]; index: number };
   Novels: undefined;
   NovelChapters: { novel: Novel };
   Reader: { novel: Novel; chapterNumber: number };
