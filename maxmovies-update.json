@@ -2,7 +2,7 @@
   "version": "1.1.2",
   "title": "MaxMovies",
   "notes": [
-    "Redesign, Live TV, Sports, Music, Drama, Novels, News, downloads, login/sync and notifications."
+    "Downloads folders: series/drama episodes grouped, compact library, offline drama portrait player."
   ],
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
   "mandatory": false
