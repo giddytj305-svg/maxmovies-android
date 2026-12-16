@@ -15,6 +15,7 @@ import { ErrorState, Loading, PosterCard, SectionHeader } from '../components/ui
 import { movieService } from '../api/movieService';
 import { markDownloadWatched, startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { shareTitle } from '../shareTitle';
 import type { StreamSource, SubtitleTrack, QualityPreference } from '../types';
 
@@ -149,6 +150,8 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [menu, setMenu] = useState<Menu>(null);
   const [speed, setSpeed] = useState(1);
   const [locked, setLocked] = useState(false);
+  const [fitMode, setFitMode] = useState<'fit'|'fill'>('fill');
+  const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [inList, setInList] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -202,6 +205,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   useEffect(() => {
     if (p.id) store.getMyList().then((l) => setInList(l.some((x) => x.id === p.id))).catch(() => {});
     if (!p.preferredQuality) store.getQuality().then(setQualityPref).catch(() => {});
+    AsyncStorage.getItem('maxmovies:fitMode').then((v)=>{ if(v==='fit'||v==='fill') setFitMode(v); }).catch(()=>{});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.id]);
   // Wait for direct to settle before loading any server source (server
@@ -501,6 +505,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     try { await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE); }
     catch { /* layout still fills screen; rotation unavailable */ }
   };
+  const toggleFitMode = () => { const next = fitMode==='fill'?'fit':'fill'; setFitMode(next); AsyncStorage.setItem('maxmovies:fitMode', next).catch(()=>{}); showControls(); };
   // Android back exits fullscreen first, only then leaves the player.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -584,7 +589,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   const menuButton = (icon: string, label: string, target: Exclude<Menu, null>) => (
     <Pressable hitSlop={8} onPress={() => { setMenu(menu === target ? null : target); setControlsVisible(true); }}
       style={styles.iconBtn}>
-      <Ionicons name={icon as any} size={22} color="#fff" />
+      <Ionicons name={icon as any} size={19} color="#fff" />
       <Text style={styles.iconLabel}>{label}</Text>
     </Pressable>
   );
@@ -614,23 +619,20 @@ export default function PlayerScreen({ route, navigation }: any) {
   const doShare = () => shareTitle({ id: p.id, title: detail?.title || p.title,
     year: detail?.year, rating: detail?.rating, isSeries: !!p.isSeries, season, episode });
   const actionBtn = (icon: string, label: string, onPress: () => void) => (
-    <Pressable onPress={onPress} style={{ alignItems: 'center', minWidth: 62, paddingVertical: 10,
-      borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
-      <Ionicons name={icon as any} size={21} color={colors.accent} />
-      <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700', marginTop: 3 }}>{label}</Text>
+    <Pressable onPress={onPress} hitSlop={6} style={{ alignItems: 'center', minWidth: 64, paddingVertical: 4 }}>
+      <Ionicons name={icon as any} size={23} color={colors.text} />
+      <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>{label}</Text>
     </Pressable>
   );
 
-  return (
-    <View style={{ flex: 1, backgroundColor: isFullscreen ? '#000' : colors.bg }}>
-      <StatusBar hidden={isFullscreen} barStyle="light-content" backgroundColor="#000" />
+  const playerBlock = (
       <View style={isFullscreen
         ? { flex: 1, backgroundColor: '#000', position: 'relative' }
         : { width: '100%', aspectRatio: 16 / 9, marginTop: insets.top, backgroundColor: '#000', position: 'relative' }}>
       <PlayerErrorBoundary key={boundaryKey} onError={(message) => advanceOrFail(message)}>
         <VideoView player={player} style={{ flex: 1, backgroundColor: '#000' }}
           nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
-          startsPictureInPictureAutomatically={false} contentFit="contain" />
+          startsPictureInPictureAutomatically={false} contentFit={isFullscreen && fitMode==='fill' ? 'cover' : 'contain'} />
       </PlayerErrorBoundary>
 
       {/* tap layer toggles controls */}
@@ -666,10 +668,10 @@ export default function PlayerScreen({ route, navigation }: any) {
           {/* top bar */}
           <View style={[styles.topBar, { paddingTop: isFullscreen ? 20 : 10, paddingBottom: isFullscreen ? 26 : 14 }]}>
             <Pressable hitSlop={10} onPress={() => { if (isFullscreen) exitFullscreen(); else navigation.goBack(); }}>
-              <Ionicons name="arrow-back" size={27} color="#fff" />
+              <Ionicons name="arrow-back" size={23} color="#fff" />
             </Pressable>
             <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{p.title}</Text>
+              <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '800', fontSize: 14.5 }}>{p.title}</Text>
               {p.isSeries && episode ? (
                 <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 }}>
                   Season {season} • Episode {episode}
@@ -693,15 +695,15 @@ export default function PlayerScreen({ route, navigation }: any) {
           <View pointerEvents="box-none" style={styles.centerRow}>
             {!isLive ? (
             <Pressable hitSlop={14} onPress={() => safeSeek(-10)} style={styles.centerBtn}>
-              <Ionicons name="play-back" size={34} color="#fff" />
+              <Ionicons name="play-back" size={27} color="#fff" />
               <Text style={styles.centerLabel}>10</Text>
             </Pressable>) : null}
             <Pressable hitSlop={14} onPress={safeTogglePlay} style={styles.playBtn}>
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={44} color="#fff" />
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={34} color="#fff" />
             </Pressable>
             {!isLive ? (
             <Pressable hitSlop={14} onPress={() => safeSeek(10)} style={styles.centerBtn}>
-              <Ionicons name="play-forward" size={34} color="#fff" />
+              <Ionicons name="play-forward" size={27} color="#fff" />
               <Text style={styles.centerLabel}>10</Text>
             </Pressable>) : null}
           </View>
@@ -732,21 +734,27 @@ export default function PlayerScreen({ route, navigation }: any) {
                   ) : null}
                 </View>
               ) : (
-              <View style={{ flexDirection: 'row', gap: 18 }}>
+              <View style={{ flexDirection: 'row', gap: 14 }}>
                 {menuButton('settings-outline', qualityLabel, 'quality')}
                 {menuButton('chatbubble-ellipses-outline', subtitle ? (subtitle.language || subtitle.code) : 'Subtitles', 'subtitles')}
                 {menuButton('speedometer-outline', `${speed}x`, 'speed')}
               </View>)}
-              <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center' }}>
+              <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
                 {hasNext ? (
                   <Pressable hitSlop={8} onPress={() => navigation.replace('Player', { ...p, episode: episode + 1, resumeSec: 0 })}
                     style={styles.iconBtn}>
-                    <Ionicons name="play-skip-forward" size={22} color="#fff" />
+                    <Ionicons name="play-skip-forward" size={19} color="#fff" />
                     <Text style={styles.iconLabel}>Next Ep</Text>
                   </Pressable>
                 ) : null}
+                {isFullscreen ? (
+                  <Pressable hitSlop={8} onPress={toggleFitMode} style={styles.iconBtn}>
+                    <Ionicons name={fitMode==='fill' ? 'scan-outline' : 'expand-outline'} size={20} color="#fff" />
+                    <Text style={styles.iconLabel}>{fitMode==='fill' ? 'Fill' : 'Fit'}</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable hitSlop={8} onPress={toggleFullscreen} style={styles.iconBtn}>
-                  <Ionicons name={isFullscreen ? 'contract' : 'expand'} size={23} color="#fff" />
+                  <Ionicons name={isFullscreen ? 'contract' : 'expand'} size={20} color="#fff" />
                   <Text style={styles.iconLabel}>{isFullscreen ? 'Exit' : 'Full'}</Text>
                 </Pressable>
               </View>
@@ -797,9 +805,9 @@ export default function PlayerScreen({ route, navigation }: any) {
         </View>
       ) : null}
       </View>
-
-      {!isFullscreen ? (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 36 }}>
+  );
+  const belowContent = !isFullscreen ? (
+        <>
           <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
             <Text style={{ color: colors.text, fontSize: 21, fontWeight: '800' }}>{detail?.title || p.title}</Text>
             {p.isSeries && episode ? (
@@ -816,34 +824,38 @@ export default function PlayerScreen({ route, navigation }: any) {
               <Text style={{ color: colors.text, fontWeight: '700', marginTop: 5 }}>★ {detail.rating}</Text>) : null}
           </View>
 
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, marginTop: 14 }}>
-            {!isLive ? actionBtn('settings-outline', qualityLabel, () => { setMenu('quality'); setControlsVisible(true); }) : null}
-            {!isLive ? actionBtn('chatbubble-ellipses-outline', subtitle ? (subtitle.language || subtitle.code) : 'Subtitles', () => { setMenu('subtitles'); setControlsVisible(true); }) : null}
-            {!isLive ? actionBtn('speedometer-outline', `${speed}x Speed`, () => { setMenu('speed'); setControlsVisible(true); }) : null}
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12 }}>
             {isLive ? actionBtn('arrow-back-outline', 'Channels', () => navigation.goBack()) : null}
             {detail ? actionBtn('download-outline', downloading ? 'Starting…' : 'Download', doDownload) : null}
             {detail ? actionBtn(inList ? 'checkmark' : 'add', 'My List', async () => setInList(await store.toggleMyList(detail))) : null}
-            {hasNext ? actionBtn('play-skip-forward-outline', 'Next Ep',
-              () => navigation.replace('Player', { ...p, episode: episode + 1, resumeSec: 0 })) : null}
             {p.id ? actionBtn('share-social-outline', 'Share', doShare) : null}
-            {actionBtn('expand-outline', 'Fullscreen', toggleFullscreen)}
           </View>
 
           {seasons.length ? (
             <View>
               <SectionHeader title="Episodes" />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
-                {seasons.map((x) => (
-                  <Pressable key={x.season} onPress={() => setSelectedSeason(x.season)}
-                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18,
-                      backgroundColor: x.season === activeSeason ? colors.accent : colors.surface,
-                      borderWidth: 1, borderColor: colors.border }}>
-                    <Text style={{ color: x.season === activeSeason ? colors.onAccent : colors.text, fontWeight: '700' }}>
-                      Season {x.season}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <View style={{ paddingHorizontal: 16 }}>
+                <Pressable onPress={() => setSeasonMenuOpen(!seasonMenuOpen)}
+                  style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6,
+                    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18,
+                    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
+                  <Text style={{ color: colors.text, fontWeight: '700' }}>Season {activeSeason}</Text>
+                  <Ionicons name={seasonMenuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
+                </Pressable>
+                {seasonMenuOpen ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                    {seasons.map((x) => (
+                      <Pressable key={x.season} onPress={() => { setSelectedSeason(x.season); setSeasonMenuOpen(false); }}
+                        style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18,
+                          backgroundColor: x.season === activeSeason ? colors.accent : colors.surface,
+                          borderWidth: 1, borderColor: colors.border }}>
+                        <Text style={{ color: x.season === activeSeason ? colors.onAccent : colors.text, fontWeight: '700' }}>
+                          Season {x.season}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 12 }}>
                 {Array.from({ length: activeMaxEpisode }, (_, i) => i + 1).map((ep) => {
                   const active = activeSeason === season && ep === episode;
@@ -870,30 +882,9 @@ export default function PlayerScreen({ route, navigation }: any) {
             </View>
           ) : null}
 
-          {detail?.cast?.length ? (
-            <View>
-              <SectionHeader title="Cast" />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, gap: 14 }}>
-                {detail.cast.map((member) => (
-                  <Pressable key={member.staffId + member.name} style={{ width: 76, alignItems: 'center' }}
-                    onPress={() => navigation.navigate('CastProfile',
-                      { member, fromTitleId: detail.id, fromTitle: detail.title })}>
-                    {member.avatar
-                      ? <Image source={{ uri: member.avatar }} style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.card }} />
-                      : <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
-                          <Ionicons name="person-outline" size={26} color={colors.muted} /></View>}
-                    <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '600', textAlign: 'center', marginTop: 6 }}>{member.name}</Text>
-                    {member.character ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, textAlign: 'center' }}>{member.character}</Text> : null}
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
-
           {detail?.related?.length ? (
             <View>
-              <SectionHeader title="More Like This" />
+              <SectionHeader title={detail?.isSeries ? 'Related Series' : 'Related Movies'} />
               <ScrollView horizontal showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
                 {detail.related.map((item) => (
@@ -909,8 +900,17 @@ export default function PlayerScreen({ route, navigation }: any) {
               Tap the expand button for fullscreen. Back returns here first, then leaves the player.
             </Text>
           ) : null}
+        </>
+      ) : null;
+  return (
+    <View style={{ flex: 1, backgroundColor: isFullscreen ? '#000' : colors.bg }}>
+      <StatusBar hidden={isFullscreen} barStyle="light-content" backgroundColor="#000" />
+      {isFullscreen ? playerBlock : (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 36 }}>
+          {playerBlock}
+          {belowContent}
         </ScrollView>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -924,12 +924,12 @@ const styles = StyleSheet.create({
   },
   centerRow: {
     position: 'absolute', left: 0, right: 0, top: '42%',
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 44,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 34,
   },
   centerBtn: { alignItems: 'center', padding: 10 },
   centerLabel: { color: '#fff', fontSize: 11, fontWeight: '800', marginTop: -2 },
   playBtn: {
-    width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center',
+    width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.45)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.65)',
   },
   bottomBar: {
@@ -943,8 +943,8 @@ const styles = StyleSheet.create({
   seekProgress: { position: 'absolute', left: 0, height: 4, borderRadius: 2 },
   seekThumb: { position: 'absolute', width: 15, height: 15, borderRadius: 8, marginLeft: -7 },
   seekBase: { position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },
-  iconBtn: { alignItems: 'center', minWidth: 44 },
-  iconLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 10, fontWeight: '700', marginTop: 2 },
+  iconBtn: { alignItems: 'center', minWidth: 38 },
+  iconLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 9.5, fontWeight: '700', marginTop: 2 },
   menuSheet: {
     position: 'absolute', left: 14, right: 14, bottom: 118,
     backgroundColor: 'rgba(10,15,26,0.94)', borderRadius: 18, padding: 16,

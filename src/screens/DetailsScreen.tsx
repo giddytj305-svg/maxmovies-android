@@ -48,6 +48,8 @@ export default function DetailsScreen({ route, navigation }: any) {
   const [downloading, setDownloading] = useState(false);
   const [quality, setQuality] = useState<QualityPreference>('auto');
   const [descExpanded, setDescExpanded] = useState(false);
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [seasonOpen, setSeasonOpen] = useState(false);
 
   useEffect(() => {
     store.getMyList().then((l) => setInList(l.some((x) => x.id === id)));
@@ -117,38 +119,29 @@ export default function DetailsScreen({ route, navigation }: any) {
       </View>
 
       <View style={{ paddingHorizontal: tokens.screenPad, paddingTop: 16 }}>
-        {/* Play + Download */}
-        <View style={{ flexDirection: 'row', gap: 11 }}>
-          <PressableScale onPress={primary.run} style={[styles.primary, { backgroundColor: colors.accent }]}>
-            <Ionicons name="play" size={20} color={colors.onAccent} />
-            <Text style={styles.primaryText}>{primary.label}</Text>
-          </PressableScale>
-          <PressableScale disabled={downloading} onPress={() => download(primary.dlSeason, primary.dlEpisode)}
-            style={[styles.downloadBtn, { borderColor: colors.glassBorder, backgroundColor: colors.glass, opacity: downloading ? 0.6 : 1 }]}>
-            <Ionicons name="download-outline" size={19} color={colors.text} />
-            <Text style={{ color: colors.text, fontWeight: '800', fontSize: 15 }}>{downloading ? 'Starting…' : 'Download'}</Text>
-          </PressableScale>
-        </View>
+        {/* Play full-width (Netflix minimal) */}
+        <PressableScale onPress={primary.run} style={[styles.primary, { backgroundColor: colors.accent }]}>
+          <Ionicons name="play" size={20} color={colors.onAccent} />
+          <Text style={styles.primaryText}>{primary.label}</Text>
+        </PressableScale>
         {resume && !d.isSeries ? (
           <PressableScale onPress={() => play(0, 0)} style={{ alignSelf: 'flex-start', marginTop: 11 }}>
             <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>Watch from the beginning</Text>
           </PressableScale>
         ) : null}
-
-        {/* My List / Trailer / Share */}
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-          <PressableScale onPress={async () => setInList(await store.toggleMyList(d))} style={glassBtn}>
-            <Ionicons name={inList ? 'checkmark' : 'add'} size={18} color={colors.text} />
-            <Text style={{ color: colors.text, fontWeight: '700' }}>{inList ? 'In My List' : 'My List'}</Text>
-          </PressableScale>
-          {d.trailerUrl ? <PressableScale onPress={() => navigation.navigate('Player', { title: `${d.title} — Trailer`, directUrl: d.trailerUrl })} style={glassBtn}>
-            <Ionicons name="videocam-outline" size={18} color={colors.text} />
-            <Text style={{ color: colors.text, fontWeight: '700' }}>Trailer</Text>
-          </PressableScale> : null}
-          <PressableScale onPress={() => shareTitle(d)} style={glassBtn}>
-            <Ionicons name="share-social-outline" size={18} color={colors.text} />
-            <Text style={{ color: colors.text, fontWeight: '700' }}>Share</Text>
-          </PressableScale>
+        {/* Necessary actions only: icon row */}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+          {[
+            { icon: inList ? 'checkmark' : 'add', label: 'My List', run: async () => setInList(await store.toggleMyList(d)) },
+            { icon: 'download-outline', label: downloading ? 'Starting…' : 'Download', run: () => download(primary.dlSeason, primary.dlEpisode) },
+            ...(d.trailerUrl ? [{ icon: 'videocam-outline', label: 'Trailer', run: () => navigation.navigate('Player', { title: `${d.title} — Trailer`, directUrl: d.trailerUrl }) }] : []),
+            { icon: 'share-social-outline', label: 'Share', run: () => shareTitle(d) },
+          ].map((a) => (
+            <PressableScale key={a.label} onPress={a.run} style={{ alignItems: 'center', minWidth: 68, paddingVertical: 4 }}>
+              <Ionicons name={a.icon as any} size={24} color={colors.text} />
+              <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>{a.label}</Text>
+            </PressableScale>
+          ))}
         </View>
 
         {d.description ? <>
@@ -162,29 +155,43 @@ export default function DetailsScreen({ route, navigation }: any) {
         </> : null}
 
         {d.genres?.length ? (
-          <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap', marginTop: 16 }}>
-            {d.genres.map((g) => <Chip key={g} label={g} onPress={() => {}} />)}
+          <Text style={{ color: colors.muted, fontSize: 13, marginTop: 14 }}>{d.genres.join('  •  ')}</Text>
+        ) : null}
+
+        <PressableScale onPress={() => setQualityOpen(!qualityOpen)} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 18, alignSelf: 'flex-start' }}>
+          <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: '600' }}>
+            Quality: {QUALITY_OPTIONS.find((o) => o.value === quality)?.label ?? 'Auto'}
+          </Text>
+          <Ionicons name={qualityOpen ? 'chevron-up' : 'chevron-forward'} size={15} color={colors.muted} />
+        </PressableScale>
+        {qualityOpen ? (
+          <View style={{ marginTop: 10 }}>
+            <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap' }}>
+              {QUALITY_OPTIONS.map((o) => (
+                <Chip key={String(o.value)} label={o.label} active={quality === o.value} onPress={() => pickQuality(o.value)} />
+              ))}
+            </View>
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 9, lineHeight: 17 }}>
+              Remembered. Closest quality plays automatically if unavailable.
+            </Text>
           </View>
         ) : null}
 
-        <Text style={[styles.heading, { color: colors.text, marginTop: 24 }]}>Stream Quality</Text>
-        <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap' }}>
-          {QUALITY_OPTIONS.map((o) => (
-            <Chip key={String(o.value)} label={o.label} active={quality === o.value} onPress={() => pickQuality(o.value)} />
-          ))}
-        </View>
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 9, lineHeight: 17 }}>
-          Your choice is remembered. If it isn't available for a title, the closest quality plays automatically.
-        </Text>
-
         {d.isSeries ? <>
           <Text style={[styles.heading, { color: colors.text }]}>Episodes</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingBottom: 4 }}>
-            {seasons.map((s) => (
-              <Chip key={s.season} label={s.season === 0 ? 'Specials' : `Season ${s.season}`}
-                active={s.season === activeSeason} onPress={() => setSeason(s.season)} />
-            ))}
-          </ScrollView>
+          <PressableScale onPress={() => setSeasonOpen(!seasonOpen)}
+            style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }}>
+            <Text style={{ color: colors.text, fontWeight: '700' }}>{activeSeason === 0 ? 'Specials' : `Season ${activeSeason}`}</Text>
+            <Ionicons name={seasonOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
+          </PressableScale>
+          {seasonOpen ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 10 }}>
+              {seasons.map((s) => (
+                <Chip key={s.season} label={s.season === 0 ? 'Specials' : `Season ${s.season}`}
+                  active={s.season === activeSeason} onPress={() => { setSeason(s.season); setSeasonOpen(false); }} />
+              ))}
+            </View>
+          ) : null}
           <View style={{ marginTop: 14 }}>
             {maxEpisode ? Array.from({ length: maxEpisode }, (_, i) => i + 1).map((ep) => {
               const isResumeEp = resume?.season === activeSeason && resume?.episode === ep;
