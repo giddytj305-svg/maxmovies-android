@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { showDialog, ThemedDialogHost } from './src/components/ThemedDialog';
+import { Linking, View } from 'react-native';
 import { NavigationContainer, DarkTheme, DefaultTheme, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -43,7 +44,7 @@ function Tabs() {
       tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.muted,
       tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
       tabBarIcon: ({ color, size, focused }) => {
-        const icons: Record<string, string> = { Home: 'home', Movies: 'film', Live: 'radio', Sports: 'football', Downloads: 'download' };
+        const icons: Record<string, string> = { Home: 'home', Drama: 'phone-portrait', Live: 'radio', Sports: 'football', Downloads: 'download' };
         const base = icons[route.name] ?? 'ellipse';
         return (
           <View style={{ alignItems: 'center' }}>
@@ -54,7 +55,7 @@ function Tabs() {
       },
     })}>
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Movies" component={CatalogScreen} initialParams={{ kind: 'movies' }} />
+      <Tab.Screen name="Drama" component={DramaScreen} />
       <Tab.Screen name="Live" component={LiveTVScreen} options={{ title: 'Live TV' }} />
       <Tab.Screen name="Sports" component={SportsScreen} />
       <Tab.Screen name="Downloads" component={DownloadsScreen} />
@@ -112,19 +113,19 @@ function Root() {
         if (r.data) {
           syncService.syncAll().catch(() => {}); // deduped with Profile's own sync
           registerPushToken().catch(() => {}); // claim guest token for account
-          Alert.alert('Welcome to MaxMovies', 'You’re signed in. Your My List and watch history will sync to your account.');
+          showDialog('Welcome to MaxMovies', 'You’re signed in. Your My List and watch history will sync to your account.');
           setTimeout(() => { if (navigationRef.isReady()) navigationRef.navigate('Profile'); }, 400);
         } else {
-          Alert.alert('Sign-in didn’t finish', friendlyAuthError(r.error));
+          showDialog('Sign-in didn’t finish', friendlyAuthError(r.error));
         }
-      }).catch(() => Alert.alert('Sign-in didn’t finish', friendlyAuthError('network')));
+      }).catch(() => showDialog('Sign-in didn’t finish', friendlyAuthError('network')));
     };
     Linking.getInitialURL().then(onAuthUrl).catch(() => {});
     const linkSub = Linking.addEventListener('url', ({ url }) => onAuthUrl(url));
     updateService.check().then((u) => {
       if (!u.available || !u.url) return;
       notifyUpdateAvailable(u.version, u.title, u.notes);
-      Alert.alert(`MaxMovies v${u.version} available`,
+      showDialog(`MaxMovies v${u.version} available`,
         [u.title, ...(u.notes ?? []).map((n) => `• ${n}`), '', 'The update downloads inside MaxMovies, then Android asks you to tap Install. Your downloads and settings are kept.'].join('\n'),
         [...(u.mandatory ? [] : [{ text: 'Later', style: 'cancel' as const }]),
          { text: 'Update now', onPress: () => updateService.downloadAndInstall(u).catch(() => Linking.openURL(u.url)) }]);
@@ -176,6 +177,7 @@ function Root() {
         <Stack.Screen name="Settings" component={SettingsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
+    <ThemedDialogHost />
     {showSplash && <AnimatedSplash onFinish={() => setShowSplash(false)} />}
     </>
   );

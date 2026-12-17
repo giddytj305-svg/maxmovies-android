@@ -2,7 +2,8 @@
 // Guest-first: nothing here runs until the user taps sign-in; every backend
 // failure fails soft with plain language and the app keeps working locally.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, TextInput, ActivityIndicator, Alert } from 'react-native';
+import { showDialog } from './ThemedDialog';
+import { View, Text, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { authService, friendlyAuthError, syncService, type BackendUser } from '../backend';
@@ -124,7 +125,7 @@ export default function AccountCard({ onUserChange }: { onUserChange?: (email: s
   };
 
   const signOut = () => {
-    Alert.alert('Sign out?', 'Your list, history and downloads stay on this phone. You can sign in again any time to sync.', [
+    showDialog('Sign out?', 'Your list, history and downloads stay on this phone. You can sign in again any time to sync.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: async () => {
         setBusy('signout'); syncedThisSession = false;

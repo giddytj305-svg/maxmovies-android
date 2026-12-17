@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { showDialog } from '../components/ThemedDialog';
 import {
-  View, Text, FlatList, Pressable, Image, Switch, Alert, Linking,
+  View, Text, FlatList, Pressable, Image, Switch, Linking,
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -65,16 +66,16 @@ export default function NotificationCenterScreen({ navigation }: any) {
     try {
       const u = await updateService.check();
       if (u.available && u.url) {
-        Alert.alert(`MaxMovies v${u.version} available`,
+        showDialog(`MaxMovies v${u.version} available`,
           [u.title, ...(u.notes ?? []).map((n) => `• ${n}`), '',
             'The update downloads inside MaxMovies, then Android asks you to tap Install. Your downloads and settings are kept.'].join('\n'),
           [...(u.mandatory ? [] : [{ text: 'Later', style: 'cancel' as const }]),
            { text: 'Update now', onPress: () => updateService.downloadAndInstall(u).catch(() => Linking.openURL(u.url)) }]);
       } else {
-        Alert.alert('Up to date', `You're on the latest version (v${currentVersion()}).`);
+        showDialog('Up to date', `You're on the latest version (v${currentVersion()}).`);
       }
     } catch {
-      Alert.alert('Update check failed', 'Check your connection and try again.');
+      showDialog('Update check failed', 'Check your connection and try again.');
     } finally {
       setCheckingUpdate(false);
     }
@@ -93,7 +94,7 @@ export default function NotificationCenterScreen({ navigation }: any) {
 
   const confirmClear = () => {
     if (!items.length) return;
-    Alert.alert('Clear notifications?', 'All entries in your Notification Center will be removed.', [
+    showDialog('Clear notifications?', 'All entries in your Notification Center will be removed.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear all', style: 'destructive', onPress: () => clearNotifications().catch(() => {}) },
     ]);
@@ -109,7 +110,7 @@ export default function NotificationCenterScreen({ navigation }: any) {
     return (
       <Pressable
         onPress={() => onTap(item)}
-        onLongPress={() => Alert.alert(item.title, undefined, [
+        onLongPress={() => showDialog(item.title, undefined, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Remove', style: 'destructive', onPress: () => removeNotification(item.id).catch(() => {}) },
         ])}

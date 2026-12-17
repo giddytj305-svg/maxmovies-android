@@ -57,7 +57,7 @@ export default function HomeScreen({ navigation }: any) {
   const heroRef = useRef<FlatList<Title>>(null);
 
   useFocusEffect(useCallback(() => {
-    store.getProgress().then(setContinueWatching);
+    store.getProgress().then((list) => { const seen = new Set<string>(); setContinueWatching(list.filter((x) => { if (seen.has(x.id)) return false; seen.add(x.id); return true; })); });
     store.getMyList().then((l) => setMyListIds(new Set(l.map((x) => x.id))));
   }, []));
 
@@ -116,9 +116,9 @@ export default function HomeScreen({ navigation }: any) {
     <View style={{ width, height: 470, backgroundColor: '#000' }}>
       <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
       {/* Layered scrims (no blur / no gradient dep): light overall, strong at bottom. */}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.18)' }]} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 240, backgroundColor: colors.scrim, opacity: 0.72 }} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 130, backgroundColor: colors.bg, opacity: 0.55 }} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.05)' }]} />
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 150, backgroundColor: colors.scrim, opacity: 0.38 }} />
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 80, backgroundColor: colors.bg, opacity: 0.32 }} />
       <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 14, left: tokens.screenPad }} />
       <View style={{ position: 'absolute', bottom: 20, left: tokens.screenPad, right: tokens.screenPad }}>
         <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 12.5, letterSpacing: 0.4 }}>

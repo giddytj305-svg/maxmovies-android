@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, PanResponder, ScrollView, Alert, BackHandler, Image, StatusBar, ActivityIndicator } from 'react-native';
+import { showDialog } from '../components/ThemedDialog';
+import { View, Text, Pressable, StyleSheet, PanResponder, ScrollView, BackHandler, Image, StatusBar, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -600,11 +601,11 @@ export default function PlayerScreen({ route, navigation }: any) {
   const metaLine = detail ? [detail.year, detail.duration, detail.contentRating, detail.country,
     (detail.genres ?? []).slice(0, 3).join(' • ')].filter(Boolean).join('  •  ') : '';
   const doDownload = async () => {
-    if (!detail) { Alert.alert('MaxMovies', 'Title details are still loading — try again in a moment.'); return; }
+    if (!detail) { showDialog('MaxMovies', 'Title details are still loading — try again in a moment.'); return; }
     setDownloading(true);
-    try { Alert.alert('MaxMovies', await startDownload(detail, season, episode,
+    try { showDialog('MaxMovies', await startDownload(detail, season, episode,
       p.downloadKind ?? (detail.isSeries ? 'series' : 'movie'))); }
-    catch { Alert.alert('MaxMovies', 'Download could not be started. Check your connection and retry.'); }
+    catch { showDialog('MaxMovies', 'Download could not be started. Check your connection and retry.'); }
     finally { setDownloading(false); }
   };
   const qualityLabel = current?.resolution ? `${current.resolution}p` : (current?.label || 'Quality');

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image, Alert, StyleSheet, FlatList } from 'react-native';
+import { showDialog } from '../components/ThemedDialog';
+import { View, Text, ScrollView, Pressable, Image, StyleSheet, FlatList } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
@@ -77,8 +78,8 @@ export default function DetailsScreen({ route, navigation }: any) {
   });
   const download = async (s = 0, e = 0) => {
     setDownloading(true);
-    try { Alert.alert('MaxMovies', await startDownload(d, s, e, downloadKind ?? (d.isSeries ? 'series' : 'movie'))); }
-    catch { Alert.alert('MaxMovies', 'Download could not be started. Check your connection and retry.'); }
+    try { showDialog('MaxMovies', await startDownload(d, s, e, downloadKind ?? (d.isSeries ? 'series' : 'movie'))); }
+    catch { showDialog('MaxMovies', 'Download could not be started. Check your connection and retry.'); }
     finally { setDownloading(false); }
   };
 
@@ -98,8 +99,8 @@ export default function DetailsScreen({ route, navigation }: any) {
       {/* Backdrop header */}
       <View>
         <Image source={{ uri: d.backdrop || d.cover }} style={{ width: '100%', height: 390, backgroundColor: colors.card }} resizeMode="cover" />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.16)' }]} />
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 210, backgroundColor: colors.scrim, opacity: 0.78 }} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.05)' }]} />
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 140, backgroundColor: colors.scrim, opacity: 0.42 }} />
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 110, backgroundColor: colors.bg, opacity: 0.6 }} />
         <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
           style={[styles.topBtn, { left: tokens.screenPad, backgroundColor: colors.badgeBg, borderColor: colors.glassBorder }]}>

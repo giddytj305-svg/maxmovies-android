@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image, Alert, Switch } from 'react-native';
+import { showDialog } from '../components/ThemedDialog';
+import { View, Text, ScrollView, Pressable, Image, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
@@ -151,7 +152,7 @@ export function DownloadsScreen({ navigation }: any) {
     ? Math.min(1, storage.usedBytes / storage.totalBytes) : 0;
   const completedCount = visible.filter((d) => d.status === 'completed').length;
 
-  const confirmDelete = (d: DownloadRecord) => Alert.alert(
+  const confirmDelete = (d: DownloadRecord) => showDialog(
     d.status === 'completed' ? 'Delete download?' : 'Cancel download?',
     `${d.title}${d.episode ? ` S${d.season || 1} E${d.episode}` : ''} will be removed from this phone.`,
     [
@@ -163,7 +164,7 @@ export function DownloadsScreen({ navigation }: any) {
       },
     ],
   );
-  const confirmDeleteFolder = (f: Folder) => Alert.alert(
+  const confirmDeleteFolder = (f: Folder) => showDialog(
     `Delete ${f.title}?`,
     `All ${f.records.length} downloaded episode(s) (${formatBytes(f.totalBytes)}) will be removed from this phone.`,
     [
@@ -180,7 +181,7 @@ export function DownloadsScreen({ navigation }: any) {
   );
   const resume = async (d: DownloadRecord) => {
     const message = await resumeDownload(d.key).catch(() => 'Download could not be resumed.');
-    if (message && !/resumed|started/i.test(message)) Alert.alert('MaxMovies', message);
+    if (message && !/resumed|started/i.test(message)) showDialog('MaxMovies', message);
   };
   const playOffline = (d: DownloadRecord, folder?: Folder) => {
     if (downloadKindOf(d) === 'drama') {
@@ -437,7 +438,7 @@ export function DownloadsScreen({ navigation }: any) {
             </View>
             {completedCount ? (
               <Pressable
-                onPress={() => Alert.alert('Delete completed downloads?',
+                onPress={() => showDialog('Delete completed downloads?',
                   filter === 'all'
                     ? 'All completed offline titles will be removed.'
                     : `All completed ${KIND_LABEL[filter as DownloadKind]} downloads will be removed.`,

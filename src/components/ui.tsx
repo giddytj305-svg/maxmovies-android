@@ -123,7 +123,7 @@ export function Chip({ label, active, onPress, icon }: {
         borderColor: active ? colors.accent : colors.glassBorder,
       }]}>
       {icon ? <Ionicons name={icon as any} size={14} color={active ? colors.onAccent : colors.accent} /> : null}
-      <Text style={{ color: active ? colors.onAccent : colors.text, fontWeight: '700', fontSize: 13 }}>{label}</Text>
+      <Text numberOfLines={1} style={{ color: active ? colors.onAccent : colors.text, fontWeight: '700', fontSize: 13, lineHeight: 17, includeFontPadding: false }}>{label}</Text>
     </PressableScale>
   );
 }
@@ -316,7 +316,7 @@ const styles = StyleSheet.create({
   stateCard: { alignItems: 'center', paddingVertical: 26, paddingHorizontal: 24, borderRadius: 20, borderWidth: 1, alignSelf: 'stretch' },
   btn: { marginTop: 16, paddingHorizontal: 26, paddingVertical: 11, borderRadius: 999 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 999, borderWidth: 1 },
+  chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 40, paddingHorizontal: 15, paddingVertical: 10, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
   resultRow: { flexDirection: 'row', alignItems: 'center', gap: 13, marginHorizontal: tokens.screenPad, marginBottom: 11, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   playPill: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, marginTop: 9 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: tokens.screenPad, marginTop: 24, marginBottom: 11 },

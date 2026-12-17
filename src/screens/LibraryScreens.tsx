@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image, Alert, Linking, Share, TextInput, Switch } from 'react-native';
+import { showDialog } from '../components/ThemedDialog';
+import { View, Text, ScrollView, Pressable, Image, Linking, Share, TextInput, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
@@ -38,7 +39,7 @@ export function HistoryScreen({ navigation }: any) {
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
         <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900' }}>Watch History</Text>
-        {history.length ? <Pressable onPress={() => Alert.alert('Clear history?', 'This also clears Continue Watching.', [
+        {history.length ? <Pressable onPress={() => showDialog('Clear history?', 'This also clears Continue Watching.', [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Clear', style: 'destructive', onPress: async () => { await store.clearHistory(); load(); } },
         ])}><Text style={{ color: colors.danger, fontWeight: '700' }}>Clear</Text></Pressable> : null}
@@ -85,14 +86,14 @@ export function ProfileScreen({ navigation }: any) {
   }, []);
   useFocusEffect(load);
   const save = (patch: Partial<LocalProfile>) => { const next = { ...profile, ...patch }; setProfile(next); setLocalProfile(next); };
-  const toggleNotif = async (on: boolean) => { if (on) setNotif(await requestNotificationPermission()); else Alert.alert('Notifications', 'Turn off MaxMovies notifications in Android Settings > Apps > MaxMovies > Notifications.'); };
+  const toggleNotif = async (on: boolean) => { if (on) setNotif(await requestNotificationPermission()); else showDialog('Notifications', 'Turn off MaxMovies notifications in Android Settings > Apps > MaxMovies > Notifications.'); };
   const checkUpdate = async () => {
     try { const u = await updateService.check();
       if (u.available) { notifyUpdateAvailable(u.version, u.title, u.notes).catch(() => {});
-        Alert.alert(`MaxMovies v${u.version} available`, [u.title, ...(u.notes ?? []).map((n) => `• ${n}`)].join('\n'), [
+        showDialog(`MaxMovies v${u.version} available`, [u.title, ...(u.notes ?? []).map((n) => `• ${n}`)].join('\n'), [
         { text: 'Later', style: 'cancel' }, { text: 'Update now', onPress: () => updateService.downloadAndInstall(u).catch(() => Linking.openURL(u.url)) }]); }
-      else Alert.alert('Up to date', `You're on the latest version (v${currentVersion()}).`);
-    } catch { Alert.alert('Update check failed', 'Try again later.'); }
+      else showDialog('Up to date', `You're on the latest version (v${currentVersion()}).`);
+    } catch { showDialog('Update check failed', 'Try again later.'); }
   };
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
@@ -157,7 +158,7 @@ export function SettingsScreen() {
       if (u.available) {
         notifyUpdateAvailable(u.version, u.title, u.notes).catch(() => {});
         setUpdateText(`Update available: v${u.version} — ${u.title}`);
-        if (u.url) Alert.alert('Update available', `Version ${u.version}\n${(u.notes ?? []).join('\n')}`, [
+        if (u.url) showDialog('Update available', `Version ${u.version}\n${(u.notes ?? []).join('\n')}`, [
           { text: 'Later', style: 'cancel' }, { text: 'Update', onPress: () => Linking.openURL(u.url) }]);
       } else setUpdateText(`You're on the latest version (v${currentVersion()}).`);
     } catch { setUpdateText('Update check failed. Try again later.'); }

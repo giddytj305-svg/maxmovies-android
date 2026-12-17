@@ -8,8 +8,9 @@
 // favorite + download. Content is music video, so the video shows in
 // a 16:9 card with artwork as the poster while it loads.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { showDialog } from '../components/ThemedDialog';
 import {
-  View, Text, Pressable, Image, ScrollView, Alert, PanResponder,
+  View, Text, Pressable, Image, ScrollView, PanResponder,
   ActivityIndicator, StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -477,10 +478,10 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
     setDownloading(true);
     try {
       const d = detail ?? await movieService.detail(item.id);
-      Alert.alert('MaxMovies', await startDownload(
+      showDialog('MaxMovies', await startDownload(
         { ...d, title: d.title || item.title, cover: item.cover || d.cover }, 0, 0, 'music'));
     } catch {
-      Alert.alert('MaxMovies', 'Download could not be started. Check your connection and retry.');
+      showDialog('MaxMovies', 'Download could not be started. Check your connection and retry.');
     } finally { setDownloading(false); }
   };
   const openDetails = () =>

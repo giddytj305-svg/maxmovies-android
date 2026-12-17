@@ -6,8 +6,9 @@
 // result list as the queue; long-press = Details. Content is largely
 // music videos/playlists, so playback is the Cinemax-exact video path.
 import React, { useCallback, useMemo, useState } from 'react';
+import { showDialog } from '../components/ThemedDialog';
 import {
-  View, Text, Pressable, Image, TextInput, Alert, FlatList,
+  View, Text, Pressable, Image, TextInput, FlatList,
   ScrollView, RefreshControl, useWindowDimensions, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -90,11 +91,11 @@ export default function MusicScreen({ navigation }: any) {
     setDownloadingId(m.id);
     try {
       const detail = await movieService.detail(m.id);
-      Alert.alert('MaxMovies', await startDownload(
+      showDialog('MaxMovies', await startDownload(
         { ...detail, title: detail.title || m.title, cover: m.cover || detail.cover },
         0, 0, 'music'));
     } catch {
-      Alert.alert('MaxMovies', 'Download could not be started. Check your connection and retry.');
+      showDialog('MaxMovies', 'Download could not be started. Check your connection and retry.');
     } finally { setDownloadingId(null); }
   };
   const pickGenre = (g: string) => { setGenre(g); setText(''); setSearch(''); };

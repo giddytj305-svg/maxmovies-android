@@ -33,7 +33,7 @@ export const store = {
   getProgress: () => read<ProgressEntry[]>(KEYS.progress, []),
   async saveProgress(entry: ProgressEntry) {
     const list = await store.getProgress();
-    const rest = list.filter((x) => !(x.id === entry.id && x.season === entry.season && x.episode === entry.episode));
+    const rest = list.filter((x) => x.id !== entry.id); // one Continue Watching card per title/series
     // finished (>95%) drops out of Continue Watching
     const done = entry.durationSec > 0 && entry.positionSec / entry.durationSec > 0.95;
     await write(KEYS.progress, done ? rest : [entry, ...rest].slice(0, 50));

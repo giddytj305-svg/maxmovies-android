@@ -1132,11 +1132,11 @@ export default function DramaScreen({ navigation, route }: any) {
         ) : null}
 
         {/* Layered scrims (no gradient/blur dependency). */}
-        <View pointerEvents="none" style={[styles.scrimTop, { opacity: 0.55 }]} />
-        <View pointerEvents="none" style={[styles.scrimTop, { height: 90, opacity: 0.5 }]} />
-        <View pointerEvents="none" style={[styles.scrimBottom, { opacity: 0.62 }]} />
-        <View pointerEvents="none" style={[styles.scrimBottom, { height: 170, opacity: 0.72 }]} />
-        <View pointerEvents="none" style={[styles.scrimBottom, { height: 90, opacity: 0.8 }]} />
+        <View pointerEvents="none" style={[styles.scrimTop, { opacity: 0.28 }]} />
+        <View pointerEvents="none" style={[styles.scrimTop, { height: 60, opacity: 0.24 }]} />
+        <View pointerEvents="none" style={[styles.scrimBottom, { opacity: 0.34 }]} />
+        <View pointerEvents="none" style={[styles.scrimBottom, { height: 120, opacity: 0.4 }]} />
+        <View pointerEvents="none" style={[styles.scrimBottom, { height: 60, opacity: 0.48 }]} />
 
         {/* Centre state: loading / paused / error (active page only). */}
         {isActive && loadState === 'error' ? (
