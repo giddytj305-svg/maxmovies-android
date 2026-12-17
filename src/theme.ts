@@ -16,22 +16,20 @@ export interface Palette {
   gold: string;
   /** Dark pill behind rating badges / overlay buttons on artwork. */
   badgeBg: string;
-  /** Bottom scrim over hero/backdrop artwork. */
-  scrim: string;
 }
 export const darkPalette: Palette = {
   bg: '#0B0E14', surface: '#101623', card: '#151D2E', text: '#FFFFFF', muted: '#93A1B8',
   accent: '#2E7CF6', onAccent: '#FFFFFF', border: '#22304A', danger: '#FF4D4F', live: '#FF3B30',
   glass: 'rgba(21,29,46,0.82)', glassBorder: 'rgba(120,160,230,0.22)',
   accentSoft: 'rgba(46,124,246,0.18)', gold: '#FFC531',
-  badgeBg: 'rgba(5,8,14,0.78)', scrim: 'rgba(11,14,20,0.88)',
+  badgeBg: 'rgba(5,8,14,0.78)',
 };
 export const lightPalette: Palette = {
   bg: '#F5F7FB', surface: '#FFFFFF', card: '#FFFFFF', text: '#0B1630', muted: '#5A6B84',
   accent: '#1D6FF2', onAccent: '#FFFFFF', border: '#DCE4F0', danger: '#D92D20', live: '#E02424',
   glass: 'rgba(255,255,255,0.88)', glassBorder: 'rgba(29,111,242,0.18)',
   accentSoft: 'rgba(29,111,242,0.12)', gold: '#D9930D',
-  badgeBg: 'rgba(5,8,14,0.78)', scrim: 'rgba(11,14,20,0.88)',
+  badgeBg: 'rgba(5,8,14,0.78)',
 };
 export type ThemeMode = 'system' | 'dark' | 'light';
 

@@ -99,9 +99,7 @@ export default function DetailsScreen({ route, navigation }: any) {
       {/* Backdrop header */}
       <View>
         <Image source={{ uri: d.backdrop || d.cover }} style={{ width: '100%', height: 390, backgroundColor: colors.card }} resizeMode="cover" />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.05)' }]} />
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 140, backgroundColor: colors.scrim, opacity: 0.42 }} />
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 110, backgroundColor: colors.bg, opacity: 0.6 }} />
+        {/* No dark cover over artwork (Max 2026-12-17): text shadow only. */}
         <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
           style={[styles.topBtn, { left: tokens.screenPad, backgroundColor: colors.badgeBg, borderColor: colors.glassBorder }]}>
           <Ionicons name="arrow-back" size={22} color="#fff" />
@@ -111,10 +109,10 @@ export default function DetailsScreen({ route, navigation }: any) {
           <Ionicons name="share-social-outline" size={21} color="#fff" />
         </PressableScale>
         <View style={{ position: 'absolute', bottom: 16, left: tokens.screenPad, right: tokens.screenPad }}>
-          <Text style={{ color: '#fff', fontSize: 31, fontWeight: '900', lineHeight: 36 }} numberOfLines={3}>{d.title}</Text>
+          <Text style={{ color: '#fff', fontSize: 31, fontWeight: '900', lineHeight: 36, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }} numberOfLines={3}>{d.title}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 9 }}>
             <RatingBadge rating={d.rating} />
-            {meta ? <Text style={{ color: '#C9D6EA', fontSize: 13, flexShrink: 1 }}>{meta}</Text> : null}
+            {meta ? <Text style={{ color: '#fff', fontSize: 13, flexShrink: 1, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>{meta}</Text> : null}
           </View>
         </View>
       </View>

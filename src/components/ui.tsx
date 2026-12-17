@@ -181,7 +181,7 @@ export function ContinueWatchingCard({ item, onPress, width = 168 }: {
     <PressableScale onPress={onPress} style={{ width }} accessibilityLabel={`Continue ${item.title}`}>
       <View style={{ width, height: width * 0.56, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
         {item.cover ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.28)', alignItems: 'center', justifyContent: 'center' }]}>
+        <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
           <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.badgeBg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.glassBorder }}>
             <Ionicons name="play" size={19} color="#fff" style={{ marginLeft: 2 }} />
           </View>

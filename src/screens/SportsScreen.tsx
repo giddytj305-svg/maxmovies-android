@@ -138,7 +138,7 @@ function ClipRail({ title, clips, navigation }: {
                 : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                     <Ionicons name="football-outline" size={34} color={colors.muted} /></View>}
               <View style={[StyleSheet.absoluteFill, {
-                backgroundColor: 'rgba(4,10,24,0.28)', alignItems: 'center', justifyContent: 'center',
+                alignItems: 'center', justifyContent: 'center',
               }]}>
                 <View style={{
                   width: 46, height: 46, borderRadius: 23, backgroundColor: colors.badgeBg,

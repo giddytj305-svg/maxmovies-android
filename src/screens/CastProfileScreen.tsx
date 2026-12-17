@@ -72,15 +72,12 @@ export default function CastProfileScreen({ route, navigation }: any) {
             <Ionicons name="person-outline" size={90} color={colors.muted} />
           </View>
         )}
-        {/* gradient-like fade into the page background */}
-        <View pointerEvents="none" style={[styles.fade, { backgroundColor: colors.bg }]} />
-        <View pointerEvents="none" style={[styles.fade2, { backgroundColor: colors.bg }]} />
         <Pressable onPress={() => navigation.goBack()} style={styles.back} hitSlop={10}>
           <Ionicons name="arrow-back" size={24} color="#fff" />
         </Pressable>
       </View>
 
-      <View style={{ paddingHorizontal: 16, marginTop: -34 }}>
+      <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
         <Text style={{ color: colors.text, fontSize: 30, fontWeight: '900' }}>{member.name}</Text>
         <Text style={{ color: colors.muted, marginTop: 5, fontSize: 14 }}>
           {[role, member.character && member.character !== role ? `as ${member.character}` : '',
@@ -120,7 +117,5 @@ export default function CastProfileScreen({ route, navigation }: any) {
 
 const styles = StyleSheet.create({
   back: { position: 'absolute', top: 48, left: 16, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20, padding: 8 },
-  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 90, opacity: 0.55 },
-  fade2: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 44, opacity: 0.85 },
   heading: { fontSize: 20, fontWeight: '900', marginTop: 26, marginBottom: 4, paddingHorizontal: 16 },
 });

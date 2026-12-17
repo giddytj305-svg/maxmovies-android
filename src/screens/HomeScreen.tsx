@@ -115,17 +115,14 @@ export default function HomeScreen({ navigation }: any) {
   const renderHero = ({ item: hero }: { item: Title }) => (
     <View style={{ width, height: 470, backgroundColor: '#000' }}>
       <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-      {/* Layered scrims (no blur / no gradient dep): light overall, strong at bottom. */}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4,10,24,0.05)' }]} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 150, backgroundColor: colors.scrim, opacity: 0.38 }} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 80, backgroundColor: colors.bg, opacity: 0.32 }} />
+      {/* No dark cover over artwork (Max 2026-12-17): text shadow only. */}
       <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 14, left: tokens.screenPad }} />
       <View style={{ position: 'absolute', bottom: 20, left: tokens.screenPad, right: tokens.screenPad }}>
-        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 12.5, letterSpacing: 0.4 }}>
+        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 12.5, letterSpacing: 0.4, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
           {hero.isSeries ? 'FEATURED SERIES' : 'FEATURED MOVIE'}
         </Text>
-        <Text style={{ color: '#fff', fontSize: tokens.type.heroTitle, fontWeight: '900', lineHeight: 35, marginTop: 5 }} numberOfLines={2}>{hero.title}</Text>
-        <Text style={{ color: '#C9D6EA', marginTop: 6, fontSize: 13 }}>
+        <Text style={{ color: '#fff', fontSize: tokens.type.heroTitle, fontWeight: '900', lineHeight: 35, marginTop: 5, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }} numberOfLines={2}>{hero.title}</Text>
+        <Text style={{ color: '#fff', marginTop: 6, fontSize: 13, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
           {[hero.year, hero.isSeries ? 'Series' : 'Movie', hero.genre].filter(Boolean).join('  •  ')}
         </Text>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>

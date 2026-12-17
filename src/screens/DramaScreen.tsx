@@ -1131,12 +1131,7 @@ export default function DramaScreen({ navigation, route }: any) {
           />
         ) : null}
 
-        {/* Layered scrims (no gradient/blur dependency). */}
-        <View pointerEvents="none" style={[styles.scrimTop, { opacity: 0.28 }]} />
-        <View pointerEvents="none" style={[styles.scrimTop, { height: 60, opacity: 0.24 }]} />
-        <View pointerEvents="none" style={[styles.scrimBottom, { opacity: 0.34 }]} />
-        <View pointerEvents="none" style={[styles.scrimBottom, { height: 120, opacity: 0.4 }]} />
-        <View pointerEvents="none" style={[styles.scrimBottom, { height: 60, opacity: 0.48 }]} />
+        {/* No dark covers over the video (Max 2026-12-17): text shadow + small button pills only. */}
 
         {/* Centre state: loading / paused / error (active page only). */}
         {isActive && loadState === 'error' ? (
@@ -1829,14 +1824,6 @@ function EpisodeSheet({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   posterFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#101623' },
-  scrimTop: {
-    position: 'absolute', top: 0, left: 0, right: 0, height: 150,
-    backgroundColor: '#000',
-  },
-  scrimBottom: {
-    position: 'absolute', bottom: 0, left: 0, right: 0, height: 280,
-    backgroundColor: '#000',
-  },
   centerOverlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28,
@@ -1868,9 +1855,9 @@ const styles = StyleSheet.create({
   },
   errorBtnText: { color: '#fff', fontWeight: '800' },
   info: { position: 'absolute', left: 16, right: 88 },
-  dramaTitle: { color: '#fff', fontSize: 21, fontWeight: '900', lineHeight: 26 },
-  epLine: { color: '#FFC531', fontWeight: '800', fontSize: 13, marginTop: 5 },
-  description: { color: 'rgba(255,255,255,0.88)', fontSize: 13.5, lineHeight: 19, marginTop: 6 },
+  dramaTitle: { color: '#fff', fontSize: 21, fontWeight: '900', lineHeight: 26, textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 7, textShadowOffset: { width: 0, height: 1 } },
+  epLine: { color: '#FFC531', fontWeight: '800', fontSize: 13, marginTop: 5, textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  description: { color: '#fff', fontSize: 13.5, lineHeight: 19, marginTop: 6, fontWeight: '600', textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
   episodesPill: {
     flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
     backgroundColor: 'rgba(5,8,14,0.55)', borderWidth: 1,
