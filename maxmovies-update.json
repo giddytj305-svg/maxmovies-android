@@ -1,9 +1,10 @@
 {
   "version": "1.1.5",
-  "title": "Push notifications fix",
+  "title": "Push fix + compact Home",
   "notes": [
-    "Announcements now appear in Notification Center on open",
-    "Push registration status shown in Profile"
+    "Announcements appear in Notification Center on open",
+    "Compact MovieBox-style Home with muted hero trailer",
+    "Push registration status in Profile"
   ],
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
   "mandatory": false

@@ -71,9 +71,9 @@ export function Skeleton({ width, height, radius = tokens.radiusPoster, style }:
   }, [opacity]);
   return <Animated.View style={[{ width: width as any, height, borderRadius: radius, backgroundColor: colors.card, opacity }, style]} />;
 }
-export function SkeletonRow({ cardWidth = 118 }: { cardWidth?: number }) {
+export function SkeletonRow({ cardWidth = 96 }: { cardWidth?: number }) {
   return <View style={{ flexDirection: 'row', paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}>
-    {[0, 1, 2, 3].map((i) => (
+    {[0, 1, 2, 3, 4].map((i) => (
       <View key={i}>
         <Skeleton width={cardWidth} height={cardWidth * tokens.posterAspect} />
         <Skeleton width={cardWidth * 0.8} height={11} radius={5} style={{ marginTop: 8 }} />
@@ -128,7 +128,7 @@ export function Chip({ label, active, onPress, icon }: {
   );
 }
 
-export function PosterCard({ item, onPress, width = 118 }: { item: Title; onPress: () => void; width?: number }) {
+export function PosterCard({ item, onPress, width = 96 }: { item: Title; onPress: () => void; width?: number }) {
   const { colors } = useTheme();
   const meta = [item.year, item.genre || (item.isSeries ? 'Series' : 'Movie')].filter(Boolean).join('  •  ');
   return (
@@ -145,7 +145,7 @@ export function PosterCard({ item, onPress, width = 118 }: { item: Title; onPres
           </View>
         ) : null}
       </View>
-      <Text numberOfLines={2} style={{ color: colors.text, fontSize: tokens.type.cardTitle, fontWeight: '700', marginTop: 7, lineHeight: 16 }}>{item.title}</Text>
+      <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{item.title}</Text>
       {meta ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: tokens.type.meta, marginTop: 2 }}>{meta}</Text> : null}
     </PressableScale>
   );
@@ -162,7 +162,8 @@ export function Rail({ title, items, onPressItem, onSeeAll, badge }: {
       <SectionHeader title={title} onSeeAll={onSeeAll} badge={badge} />
       <FlatList horizontal data={items} keyExtractor={(i, idx) => `${i.id}-${idx}`}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}
+        contentContainerStyle={{ paddingHorizontal: 14, gap: 8 }}
+        initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
         renderItem={({ item }) => <PosterCard item={item} onPress={() => onPressItem(item)} />} />
     </View>
   );
@@ -296,7 +297,7 @@ export function ScreenHeader({ title, subtitle, navigation, right }: {
 export function SectionHeader({ title, onSeeAll, badge }: { title: string; onSeeAll?: () => void; badge?: string }) {
   const { colors } = useTheme();
   return <View style={styles.sectionHeader}>
-    <Text style={{ color: colors.text, fontSize: tokens.type.sectionTitle, fontWeight: '900', flexShrink: 1 }} numberOfLines={1}>{title}</Text>
+    <Text style={{ color: colors.text, fontSize: 16.5, fontWeight: '900', flexShrink: 1 }} numberOfLines={1}>{title}</Text>
     {badge ? (
       <View style={[styles.badge, { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.glassBorder }]}>
         <Text style={{ color: colors.accent, fontSize: 10, fontWeight: '800' }}>{badge}</Text>
@@ -316,8 +317,8 @@ const styles = StyleSheet.create({
   stateCard: { alignItems: 'center', paddingVertical: 26, paddingHorizontal: 24, borderRadius: 20, borderWidth: 1, alignSelf: 'stretch' },
   btn: { marginTop: 16, paddingHorizontal: 26, paddingVertical: 11, borderRadius: 999 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
-  chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 40, paddingHorizontal: 15, paddingVertical: 10, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
+  chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
   resultRow: { flexDirection: 'row', alignItems: 'center', gap: 13, marginHorizontal: tokens.screenPad, marginBottom: 11, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   playPill: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, marginTop: 9 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: tokens.screenPad, marginTop: 24, marginBottom: 11 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, marginTop: 16, marginBottom: 8 },
 });

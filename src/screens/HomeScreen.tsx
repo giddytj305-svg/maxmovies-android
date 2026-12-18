@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, Image, RefreshControl, StyleSheet, FlatList, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { homeService } from '../api/homeService';
 import { movieService } from '../api/movieService';
 import { liveTvService } from '../api/liveTvService';
@@ -31,14 +32,70 @@ const SHORTCUTS = [
   { label: 'News', icon: 'newspaper', route: 'News' },
 ] as const;
 
+
+const PAD = 14;
+const GAP = 8;
+const trailerCache = new Map<string, string>();
+
+/** MovieBox-style hero trailer: muted, looping, slow-motion feel
+ *  (0.75x), poster underneath as instant fallback. Only the active
+ *  hero mounts/plays; pauses when Home loses focus or hero scrolls
+ *  offscreen. No dark cover over the artwork. */
+function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
+  const [url, setUrl] = useState<string>(hero.trailer || trailerCache.get(hero.id) || '');
+  const [ready, setReady] = useState(false);
+  const loadedRef = useRef('');
+  const player = useVideoPlayer(null, (pl) => {
+    try { pl.loop = true; pl.muted = true; (pl as any).playbackRate = 0.75; } catch { /* older build */ }
+  });
+  useEffect(() => {
+    if (!active || url) return;
+    let alive = true;
+    movieService.detail(hero.id).then((d) => {
+      const t = d?.trailerUrl || '';
+      trailerCache.set(hero.id, t);
+      if (alive && t) setUrl(t);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [active, hero.id, url]);
+  useEffect(() => {
+    const sub = player.addListener('statusChange', (e: any) => {
+      if (e?.status === 'readyToPlay') setReady(true);
+      if (e?.status === 'error') setReady(false);
+    });
+    return () => sub.remove();
+  }, [player]);
+  useEffect(() => {
+    try {
+      if (active && url) {
+        if (loadedRef.current !== url) {
+          loadedRef.current = url; setReady(false);
+          player.replace({ uri: url });
+          player.muted = true; player.loop = true;
+          try { (player as any).playbackRate = 0.75; } catch { /* ignore */ }
+        }
+        player.play();
+      } else {
+        player.pause();
+      }
+    } catch { /* poster fallback stays */ }
+  }, [active, url, player]);
+  useEffect(() => () => { try { player.pause(); } catch { /* gone */ } }, [player]);
+  if (!url) return null;
+  return (
+    <VideoView player={player} style={[StyleSheet.absoluteFill, { opacity: ready ? 1 : 0 }]}
+      contentFit="cover" nativeControls={false} />
+  );
+}
+
 function HomeSkeleton() {
   const { colors } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={styles.topBar}>
-        <Text style={{ color: colors.accent, fontSize: 25, fontWeight: '900' }}>MAX<Text style={{ color: colors.text }}>MOVIES</Text></Text>
+        <Text style={{ color: colors.accent, fontSize: 21, fontWeight: '900' }}>MAX<Text style={{ color: colors.text }}>MOVIES</Text></Text>
       </View>
-      <Skeleton width="100%" height={430} radius={0} />
+      <Skeleton width="100%" height={330} radius={0} />
       <View style={{ flexDirection: 'row', gap: 10, padding: tokens.screenPad }}>
         {[86, 86, 96, 86].map((w, i) => <Skeleton key={i} width={w} height={38} radius={999} />)}
       </View>
@@ -54,6 +111,9 @@ export default function HomeScreen({ navigation }: any) {
   const [continueWatching, setContinueWatching] = useState<ProgressEntry[]>([]);
   const [myListIds, setMyListIds] = useState<Set<string>>(new Set());
   const [heroIndex, setHeroIndex] = useState(0);
+  const [heroVisible, setHeroVisible] = useState(true);
+  const isFocused = useIsFocused();
+  const cardW = Math.max(88, Math.min(104, Math.floor((width - PAD * 2 - GAP * 3) / 3.5)));
   const heroRef = useRef<FlatList<Title>>(null);
 
   useFocusEffect(useCallback(() => {
@@ -91,7 +151,7 @@ export default function HomeScreen({ navigation }: any) {
       const next = (heroIndex + 1) % heroes.length;
       heroRef.current?.scrollToIndex({ index: next, animated: true });
       setHeroIndex(next);
-    }, 6000);
+    }, 8000);
     return () => clearTimeout(t);
   }, [heroIndex, heroes.length]));
 
@@ -112,20 +172,21 @@ export default function HomeScreen({ navigation }: any) {
   if (home.isError) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <ErrorState message="Could not load MaxMovies. Check your connection and try again." onRetry={() => home.refetch()} /></View>;
 
-  const renderHero = ({ item: hero }: { item: Title }) => (
-    <View style={{ width, height: 470, backgroundColor: '#000' }}>
+  const renderHero = ({ item: hero, index }: { item: Title; index: number }) => (
+    <View style={{ width, height: 330, backgroundColor: '#000' }}>
       <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      <HeroTrailer hero={hero} active={isFocused && heroVisible && index === heroIndex} />
       {/* No dark cover over artwork (Max 2026-12-17): text shadow only. */}
-      <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 14, left: tokens.screenPad }} />
-      <View style={{ position: 'absolute', bottom: 20, left: tokens.screenPad, right: tokens.screenPad }}>
-        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 12.5, letterSpacing: 0.4, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
+      <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 10, left: PAD }} />
+      <View style={{ position: 'absolute', bottom: 14, left: PAD, right: PAD }}>
+        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 11, letterSpacing: 0.4, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
           {hero.isSeries ? 'FEATURED SERIES' : 'FEATURED MOVIE'}
         </Text>
-        <Text style={{ color: '#fff', fontSize: tokens.type.heroTitle, fontWeight: '900', lineHeight: 35, marginTop: 5, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }} numberOfLines={2}>{hero.title}</Text>
-        <Text style={{ color: '#fff', marginTop: 6, fontSize: 13, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
+        <Text style={{ color: '#fff', fontSize: 23, fontWeight: '900', lineHeight: 27, marginTop: 3, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }} numberOfLines={2}>{hero.title}</Text>
+        <Text style={{ color: '#fff', marginTop: 3, fontSize: 12, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
           {[hero.year, hero.isSeries ? 'Series' : 'Movie', hero.genre].filter(Boolean).join('  •  ')}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
           <PressableScale onPress={() => openTitle(hero)} style={[styles.heroBtn, { backgroundColor: '#fff' }]}>
             <Ionicons name="play" size={18} color="#0B0E14" />
             <Text style={{ color: '#0B0E14', fontWeight: '900', fontSize: 15 }}>Play</Text>
@@ -146,11 +207,12 @@ export default function HomeScreen({ navigation }: any) {
   );
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }}
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} scrollEventThrottle={64}
+      onScroll={(e) => { const v = e.nativeEvent.contentOffset.y < 300; setHeroVisible((prev) => (prev === v ? prev : v)); }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
       {/* Top bar */}
       <View style={styles.topBar}>
-        <Text style={{ color: colors.accent, fontSize: 25, fontWeight: '900', letterSpacing: 0.3 }}>
+        <Text style={{ color: colors.accent, fontSize: 21, fontWeight: '900', letterSpacing: 0.3 }}>
           MAX<Text style={{ color: colors.text }}>MOVIES</Text>
         </Text>
         <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
@@ -162,8 +224,8 @@ export default function HomeScreen({ navigation }: any) {
             style={[styles.iconCircle, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Ionicons name={mode === 'dark' ? 'sunny-outline' : 'moon-outline'} size={20} color={colors.text} />
           </PressableScale>
-          <NotificationBellButton navigation={navigation} size={38} />
-          <ProfileAvatarButton navigation={navigation} size={38} />
+          <NotificationBellButton navigation={navigation} size={34} />
+          <ProfileAvatarButton navigation={navigation} size={34} />
         </View>
       </View>
 
@@ -194,7 +256,7 @@ export default function HomeScreen({ navigation }: any) {
 
       {/* Category shortcuts */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: 10, paddingTop: 18 }}>
+        contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP, paddingTop: 12 }}>
         {SHORTCUTS.map((s, i) => (
           <Chip key={s.label} label={s.label} icon={s.icon} active={i === 0}
             onPress={() => navigation.navigate(s.route as any, (s as any).params)} />
@@ -206,9 +268,9 @@ export default function HomeScreen({ navigation }: any) {
         <SectionHeader title="Continue Watching" onSeeAll={() => navigation.navigate('History')} />
         <FlatList horizontal data={continueWatching} keyExtractor={(i) => `${i.id}-${i.season}-${i.episode}`}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}
+          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}
           renderItem={({ item }) => (
-            <ContinueWatchingCard item={item}
+            <ContinueWatchingCard item={item} width={148}
               onPress={() => navigation.navigate('Details', { id: item.id, title: item.title })} />
           )} />
       </> : null}
@@ -219,11 +281,11 @@ export default function HomeScreen({ navigation }: any) {
       {drama.isLoading ? <SkeletonRow /> : drama.data?.items.length ? (
         <FlatList horizontal data={drama.data.items.slice(0, 12)} keyExtractor={(i) => i.id}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}
+          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}
           renderItem={({ item }) => (
-            <PressableScale style={{ width: 118 }} onPress={() => openDrama(item)}
+            <PressableScale style={{ width: cardW }} onPress={() => openDrama(item)}
               accessibilityLabel={item.title}>
-              <View style={{ width: 118, height: 177, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
+              <View style={{ width: cardW, height: cardW * 1.5, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
                 {item.cover
                   ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
                   : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -236,8 +298,8 @@ export default function HomeScreen({ navigation }: any) {
                   </Text>
                 </View>
               </View>
-              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 7 }}>{item.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 11 }}>
+              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{item.title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 10.5 }}>
                 {item.genre && item.genre !== 'Short Drama' ? item.genre : 'Short drama'}
               </Text>
             </PressableScale>
@@ -265,8 +327,9 @@ export default function HomeScreen({ navigation }: any) {
       <SectionHeader title="Trending Now" onSeeAll={() => navigation.navigate('Catalog', { kind: 'trending' })} />
       {trending.isLoading ? <SkeletonRow /> : trending.data?.length ? (
         <FlatList horizontal data={trending.data} keyExtractor={(i) => i.id} showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}
-          renderItem={({ item }) => <PosterCard item={item} onPress={() => openTitle(item)} />} />
+          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}
+          initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
+          renderItem={({ item }) => <PosterCard item={item} width={cardW} onPress={() => openTitle(item)} />} />
       ) : <Text style={[styles.note, { color: colors.muted }]}>Trending is unavailable right now.</Text>}
 
       {/* API sections (the server Short Drama row is the dedicated
@@ -284,7 +347,7 @@ export default function HomeScreen({ navigation }: any) {
       {live.data?.channels.length ? <>
         <SectionHeader title="Live TV" onSeeAll={() => navigation.navigate('LiveTV')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}>
+          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
           {live.data.channels.slice(0, 12).map((c) => (
             <PressableScale key={c.id} onPress={() => navigation.navigate('LivePlayer', { channel: c })}
               style={[styles.liveCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
@@ -314,17 +377,17 @@ export default function HomeScreen({ navigation }: any) {
       {music.data?.length ? <>
         <SectionHeader title="Music Discovery" onSeeAll={() => navigation.navigate('Music')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}>
+          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
           {music.data.slice(0, 12).map((m, i) => (
-            <PressableScale key={m.id} style={{ width: 118 }}
+            <PressableScale key={m.id} style={{ width: cardW }}
               onPress={() => navigation.navigate('MusicPlayer', { queue: music.data.slice(0, 12), index: i, queueTitle: 'Afrobeats' })}
               onLongPress={() => navigation.navigate('Details', { id: m.id, title: m.title, downloadKind: 'music' })}>
-              <View style={{ width: 118, height: 118, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
+              <View style={{ width: cardW, height: cardW, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
                 <Image source={{ uri: m.cover }} style={{ width: '100%', height: '100%' }} />
                 <RatingBadge rating={m.rating} style={{ position: 'absolute', top: 7, left: 7 }} />
               </View>
-              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 7 }}>{m.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 11 }}>{[m.genre, m.country].filter(Boolean).join('  •  ')}</Text>
+              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{m.title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 10.5 }}>{[m.genre, m.country].filter(Boolean).join('  •  ')}</Text>
             </PressableScale>))}
         </ScrollView>
       </> : null}
@@ -333,13 +396,13 @@ export default function HomeScreen({ navigation }: any) {
       {novels.data?.length ? <>
         <SectionHeader title="Popular Novels" onSeeAll={() => navigation.navigate('Novels')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap }}>
+          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
           {novels.data.slice(0, 12).map((n) => (
-            <PressableScale key={n.id} style={{ width: 118 }} onPress={() => navigation.navigate('NovelChapters', { novel: n })}>
+            <PressableScale key={n.id} style={{ width: cardW }} onPress={() => navigation.navigate('NovelChapters', { novel: n })}>
               <Image source={{ uri: n.cover }}
-                style={{ width: 118, height: 177, borderRadius: tokens.radiusPoster, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }} />
-              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 7 }}>{n.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 11 }}>{n.totalChapters} chapters</Text>
+                style={{ width: cardW, height: cardW * 1.5, borderRadius: tokens.radiusPoster, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }} />
+              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{n.title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 10.5 }}>{n.totalChapters} chapters</Text>
             </PressableScale>))}
         </ScrollView>
       </> : null}
@@ -350,7 +413,7 @@ export default function HomeScreen({ navigation }: any) {
         {news.data.slice(0, 4).map((n) => (
           <PressableScale key={n.id} onPress={() => navigation.navigate('NewsArticle', { item: n })}
             style={[styles.newsCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
-            {n.image ? <Image source={{ uri: n.image }} style={{ width: 84, height: 64, borderRadius: 10 }} /> : null}
+            {n.image ? <Image source={{ uri: n.image }} style={{ width: 72, height: 54, borderRadius: 10 }} /> : null}
             <View style={{ flex: 1 }}>
               <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '700' }}>{n.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 11, marginTop: 4 }}>{[n.age, n.reads ? `${n.reads} reads` : ''].filter(Boolean).join('  •  ')}</Text>
@@ -358,22 +421,22 @@ export default function HomeScreen({ navigation }: any) {
           </PressableScale>))}
       </> : null}
 
-      <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 28, fontSize: 12 }}>MaxMovies — Developed by Max</Text>
+      <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 18, fontSize: 11 }}>MaxMovies — Developed by Max</Text>
     </ScrollView>
   );
 }
 const styles = StyleSheet.create({
-  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: tokens.screenPad, paddingTop: 52, paddingBottom: 12 },
-  iconCircle: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  heroBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 999 },
-  heroBtnText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: PAD, paddingTop: 46, paddingBottom: 8 },
+  iconCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  heroBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
+  heroBtnText: { color: '#fff', fontWeight: '800', fontSize: 13 },
   dots: { position: 'absolute', top: 18, right: tokens.screenPad, flexDirection: 'row', gap: 6, alignItems: 'center' },
   note: { paddingHorizontal: tokens.screenPad },
-  liveCard: { width: 140, padding: 14, borderRadius: tokens.radiusCard, borderWidth: 1 },
+  liveCard: { width: 118, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   liveBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, marginBottom: 10 },
-  matchCard: { marginHorizontal: tokens.screenPad, marginBottom: 10, padding: 14, borderRadius: tokens.radiusCard, borderWidth: 1 },
-  newsCard: { flexDirection: 'row', gap: 12, marginHorizontal: tokens.screenPad, marginBottom: 10, padding: 12, borderRadius: tokens.radiusCard, borderWidth: 1 },
+  matchCard: { marginHorizontal: PAD, marginBottom: 8, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
+  newsCard: { flexDirection: 'row', gap: 10, marginHorizontal: PAD, marginBottom: 8, padding: 10, borderRadius: tokens.radiusCard, borderWidth: 1 },
   dramaBadge: { position: 'absolute', bottom: 7, left: 7, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
-  dramaCta: { flexDirection: 'row', alignItems: 'center', gap: 13, marginHorizontal: tokens.screenPad, padding: 14, borderRadius: tokens.radiusCard, borderWidth: 1 },
-  dramaCtaIcon: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  dramaCta: { flexDirection: 'row', alignItems: 'center', gap: 11, marginHorizontal: PAD, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
+  dramaCtaIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });
