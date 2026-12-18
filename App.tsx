@@ -40,15 +40,15 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, sta
 
 const TAB_META: Record<string, { label: string; icon: string }> = {
   Home: { label: 'Home', icon: 'home' },
-  SearchTab: { label: 'Search', icon: 'search' },
+  LiveTab: { label: 'Live TV', icon: 'tv' },
   Drama: { label: 'Drama', icon: 'phone-portrait' },
+  SportsTab: { label: 'Sports', icon: 'football' },
   Downloads: { label: 'Downloads', icon: 'download' },
-  MyListTab: { label: 'My List', icon: 'bookmark' },
 };
 
-/** Existing footer buttons kept exactly (Home, Search, Drama, Downloads,
- *  My List) — only restyled to the mockup dark-navy/blue look. No centre
- *  Play button. Live/Sports/Music/Novels/News stay behind Home > More. */
+/** Footer (v1.2.0, Max): Home, Live TV, Drama, Sports, Downloads.
+ *  Search lives at the top, My List in the account section — both
+ *  removed from the footer. Mockup dark-navy/blue styling kept. */
 function MockupTabBar({ state, navigation }: any) {
   const { colors } = useTheme();
   return (
@@ -78,10 +78,10 @@ function Tabs() {
   return (
     <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <MockupTabBar {...props} />}>
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="SearchTab" component={SearchScreen} options={{ title: 'Search' }} />
+      <Tab.Screen name="LiveTab" component={LiveTVScreen} options={{ title: 'Live TV' }} />
       <Tab.Screen name="Drama" component={DramaScreen} />
+      <Tab.Screen name="SportsTab" component={SportsScreen} options={{ title: 'Sports' }} />
       <Tab.Screen name="Downloads" component={DownloadsScreen} />
-      <Tab.Screen name="MyListTab" component={MyListScreen} options={{ title: 'My List' }} />
     </Tab.Navigator>
   );
 }

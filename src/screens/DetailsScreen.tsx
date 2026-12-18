@@ -4,10 +4,12 @@ import { View, Text, ScrollView, Pressable, Image, StyleSheet, FlatList } from '
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
+import { homeService } from '../api/homeService';
+import { CachedImage } from '../components/CachedImage';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
 import {
-  ErrorState, PosterCard, Chip, Skeleton, PressableScale,
+  ErrorState, PosterCard, Chip, Skeleton, PressableScale, Rail,
   NotificationBellButton, ProfileAvatarButton,
 } from '../components/ui';
 import { store } from '../storage/store';
@@ -69,6 +71,10 @@ export default function DetailsScreen({ route, navigation }: any) {
   const { colors } = useTheme();
   const { id, downloadKind } = route.params;
   const detail = useQuery({ queryKey: ['detail', id], queryFn: () => movieService.detail(id) });
+  // For You (v1.2.0): movies + series mixed from many Home categories,
+  // arranged as Home-style rails after Cast & Crew. Real API data only.
+  const forYouHome = useQuery({ queryKey: ['home'], queryFn: homeService.home, staleTime: 30 * 60 * 1000 });
+  const forYouTrending = useQuery({ queryKey: ['trending', 1], queryFn: () => movieService.trending(1, 20), staleTime: 30 * 60 * 1000 });
   const [season, setSeason] = useState<number | null>(null);
   const [inList, setInList] = useState(false);
   const [resume, setResume] = useState<ProgressEntry | null>(null);
@@ -128,12 +134,40 @@ export default function DetailsScreen({ route, navigation }: any) {
   } as const;
   const pill = [styles.actionPill, { backgroundColor: colors.glass, borderColor: colors.glassBorder }];
 
+  // Interleave many categories round-robin so For You is a real mix,
+  // deduped, current title excluded, Short Drama excluded (footer only).
+  const forYou = (() => {
+    const seen = new Set<string>([d.id]);
+    const pools = [
+      ...(forYouTrending.data?.length ? [forYouTrending.data] : []),
+      ...((forYouHome.data?.sections ?? [])
+        .filter((sec) => sec.items?.length && !/short\s*drama/i.test(sec.title ?? ''))
+        .map((sec) => sec.items)),
+    ];
+    const mixed: typeof pools[number] = [];
+    for (let round = 0; mixed.length < 36; round++) {
+      let added = false;
+      for (const pool of pools) {
+        const item = pool[round];
+        if (item && !seen.has(item.id)) { seen.add(item.id); mixed.push(item); added = true; }
+        if (mixed.length >= 36) break;
+      }
+      if (!added) break;
+    }
+    return {
+      mixed: mixed.slice(0, 18),
+      movies: mixed.filter((i) => !i.isSeries).slice(0, 14),
+      series: mixed.filter((i) => i.isSeries).slice(0, 14),
+    };
+  })();
+  const openForYou = (t: { id: string; title: string }) => navigation.push('Details', { id: t.id, title: t.title });
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} showsVerticalScrollIndicator={false}>
       {/* Backdrop hero */}
       <View>
-        <Image source={{ uri: d.backdrop || d.cover }}
-          style={{ width: '100%', height: 470, backgroundColor: colors.card }} resizeMode="cover" />
+        <CachedImage uri={d.backdrop || d.cover} widthPx={900} priority="high" recyclingKey={d.id}
+          style={{ width: '100%', height: 470 }} />
         {/* Brand bar over artwork: his icon + MAXMOVIES, search/bell/avatar */}
         <View style={styles.brandBar}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
@@ -245,15 +279,15 @@ export default function DetailsScreen({ route, navigation }: any) {
           ) : null}
         </View> : null}
 
-        {/* Hollywood category | Quality | settings row. Hollywood opens
-            verified US movies & series (real API country data). */}
+        {/* Genre | Quality | settings row (Hollywood removed here v1.2.0;
+            it stays in Home > More / Categories). */}
         <View style={[styles.metaRow, { borderTopColor: colors.border, borderBottomColor: colors.border }]}>
-          <PressableScale onPress={() => navigation.navigate('Hollywood')}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
             <Ionicons name="film-outline" size={19} color={colors.accent} />
-            <Text style={{ color: colors.text, fontSize: 14.5, fontWeight: '800' }} numberOfLines={1}>Hollywood</Text>
-            <Ionicons name="chevron-forward" size={15} color={colors.muted} />
-          </PressableScale>
+            <Text style={{ color: colors.text, fontSize: 14.5, fontWeight: '800' }} numberOfLines={1}>
+              {genreLine.slice(0, 2).join(' \u2022 ') || (d.isSeries ? 'Series' : 'Movie')}
+            </Text>
+          </View>
           <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
           <PressableScale onPress={() => setQualityOpen(!qualityOpen)}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 }}>
@@ -347,8 +381,8 @@ export default function DetailsScreen({ route, navigation }: any) {
               <PressableScale style={{ width: 82, alignItems: 'center' }}
                 onPress={() => navigation.navigate('CastProfile', { member: item, fromTitleId: d.id, fromTitle: d.title })}>
                 {item.avatar
-                  ? <Image source={{ uri: item.avatar }}
-                      style={{ width: 74, height: 74, borderRadius: 37, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.accent }} />
+                  ? <CachedImage uri={item.avatar} widthPx={200} recyclingKey={item.staffId}
+                      style={{ width: 74, height: 74, borderRadius: 37, borderWidth: 1.5, borderColor: colors.accent }} />
                   : <View style={{ width: 74, height: 74, borderRadius: 37, backgroundColor: avatarColor(item.name || '?'),
                       alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.accent }}>
                       <Text style={{ color: '#fff', fontSize: 28, fontWeight: '900' }}>{(item.name || '?').trim().charAt(0).toUpperCase()}</Text>
@@ -358,6 +392,13 @@ export default function DetailsScreen({ route, navigation }: any) {
               </PressableScale>)} />
         </> : null}
       </View>
+
+      {/* For You: mixed movies + series from many categories, Home rails */}
+      {forYou.mixed.length ? <>
+        <Rail title="For You" items={forYou.mixed} onPressItem={openForYou} />
+        {forYou.movies.length > 3 ? <Rail title="For You Movies" items={forYou.movies} onPressItem={openForYou} /> : null}
+        {forYou.series.length > 3 ? <Rail title="For You Series" items={forYou.series} onPressItem={openForYou} /> : null}
+      </> : null}
 
       {/* More Like This */}
       {d.related?.length ? <>

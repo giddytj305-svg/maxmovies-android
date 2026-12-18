@@ -18,6 +18,8 @@ import {
   NotificationBellButton, Chip, Rail, ContinueWatchingCard, RatingBadge, PressableScale,
 } from '../components/ui';
 import { store } from '../storage/store';
+import { CachedImage } from '../components/CachedImage';
+import { prefetchImages } from '../images';
 import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
 import type { HomeData, ProgressEntry, Title } from '../types';
 
@@ -166,6 +168,13 @@ export default function HomeScreen({ navigation }: any) {
   const homeData = home.data ?? cachedHome;
   const trendingData = trending.data?.length ? trending.data : (cachedTrending ?? []);
   const heroes = (homeData?.hero ?? []).slice(0, 8);
+  // Constantly-loaded thumbnails: warm disk cache for heroes (720px) and
+  // the first rails' posters (220px) as soon as data lands.
+  useEffect(() => {
+    if (!homeData) return;
+    prefetchImages((homeData.hero ?? []).map((h) => h.backdrop || h.cover), 720, 8);
+    prefetchImages((homeData.sections ?? []).slice(0, 6).flatMap((sec) => (sec.items ?? []).map((i) => i.cover)), 220, 60);
+  }, [homeData]);
 
   // Website hero is one featured title, not a fast pager: hold 10s,
   // crossfade backdrop 900ms with a slow zoom, content rises gently.
@@ -207,9 +216,9 @@ export default function HomeScreen({ navigation }: any) {
     <View>
       <View style={{ marginHorizontal: PAD, height: 218, borderRadius: 18, overflow: 'hidden',
         backgroundColor: '#000', borderWidth: 1, borderColor: colors.glassBorder }}>
-        {prevHero ? <Image source={{ uri: prevHero.backdrop || prevHero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+        {prevHero ? <CachedImage uri={prevHero.backdrop || prevHero.cover} widthPx={720} priority="high" style={StyleSheet.absoluteFill} /> : null}
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: heroFade, transform: [{ scale: heroZoom }] }]}>
-          <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          <CachedImage uri={hero.backdrop || hero.cover} widthPx={720} priority="high" recyclingKey={hero.id} style={StyleSheet.absoluteFill} />
           <HeroTrailer hero={hero} active={isFocused && heroVisible} online={online} />
         </Animated.View>
         <View style={{ position: 'absolute', top: 13, left: 14, flexDirection: 'row', alignItems: 'center', gap: 5,
@@ -274,7 +283,7 @@ export default function HomeScreen({ navigation }: any) {
           </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 9, alignItems: 'center' }}>
-          <PressableScale onPress={() => navigation.navigate('SearchTab')} accessibilityLabel="Search"
+          <PressableScale onPress={() => navigation.navigate('Search')} accessibilityLabel="Search"
             style={[styles.iconCircle, { backgroundColor: colors.surface, borderColor: colors.glassBorder }]}>
             <Ionicons name="search" size={20} color={colors.text} />
           </PressableScale>
@@ -401,7 +410,7 @@ export default function HomeScreen({ navigation }: any) {
               onPress={() => navigation.navigate('MusicPlayer', { queue: music.data.slice(0, 12), index: i, queueTitle: 'Afrobeats' })}
               onLongPress={() => navigation.navigate('Details', { id: m.id, title: m.title, downloadKind: 'music' })}>
               <View style={{ width: cardW, height: cardW, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
-                <Image source={{ uri: m.cover }} style={{ width: '100%', height: '100%' }} />
+                <CachedImage uri={m.cover} widthPx={240} recyclingKey={m.id} style={{ width: '100%', height: '100%' }} />
                 <RatingBadge rating={m.rating} style={{ position: 'absolute', top: 7, left: 7 }} />
               </View>
               <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 6, lineHeight: 15.5, height: 31 }}>{m.title}</Text>
@@ -417,8 +426,8 @@ export default function HomeScreen({ navigation }: any) {
           contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
           {novels.data.slice(0, 12).map((n) => (
             <PressableScale key={n.id} style={{ width: cardW }} onPress={() => navigation.navigate('NovelChapters', { novel: n })}>
-              <Image source={{ uri: n.cover }}
-                style={{ width: cardW, height: cardW * 1.5, borderRadius: tokens.radiusPoster, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }} />
+              <CachedImage uri={n.cover} widthPx={240} recyclingKey={n.id}
+                style={{ width: cardW, height: cardW * 1.5, borderRadius: tokens.radiusPoster, borderWidth: 1, borderColor: colors.glassBorder }} />
               <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 6, lineHeight: 15.5, height: 31 }}>{n.title}</Text>
               <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{n.totalChapters} chapters</Text>
             </PressableScale>))}
@@ -431,7 +440,7 @@ export default function HomeScreen({ navigation }: any) {
         {news.data.slice(0, 4).map((n) => (
           <PressableScale key={n.id} onPress={() => navigation.navigate('NewsArticle', { item: n })}
             style={[styles.newsCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
-            {n.image ? <Image source={{ uri: n.image }} style={{ width: 72, height: 54, borderRadius: 10 }} /> : null}
+            {n.image ? <CachedImage uri={n.image} widthPx={220} style={{ width: 72, height: 54, borderRadius: 10 }} /> : null}
             <View style={{ flex: 1 }}>
               <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '700' }}>{n.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 11, marginTop: 4 }}>{[n.age, n.reads ? `${n.reads} reads` : ''].filter(Boolean).join('  •  ')}</Text>

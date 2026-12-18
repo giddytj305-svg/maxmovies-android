@@ -6,6 +6,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { tokens } from '../theme';
 import type { ProgressEntry, Title } from '../types';
 import { onNotificationsChanged, unreadNotificationCount } from '../storage/notifications';
+import { CachedImage } from './CachedImage';
+import { prefetchImages } from '../images';
 
 /** Press feedback: subtle scale-down. Cheap (transform only), Android 7 safe. */
 export function PressableScale({ children, style, ...rest }: React.ComponentProps<typeof Pressable>) {
@@ -161,10 +163,8 @@ export function PosterCard({ item, onPress, width = 96 }: { item: Title; onPress
   return (
     <PressableScale onPress={onPress} style={{ width }} accessibilityLabel={item.title}>
       <View style={{ width, height: width * tokens.posterAspect, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
-        {item.cover
-          ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-          : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name="film-outline" size={30} color={colors.muted} /></View>}
+        <CachedImage uri={item.cover} widthPx={Math.round(width * 2.6)} recyclingKey={item.id}
+          style={{ width: '100%', height: '100%' }} />
         <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 6, left: 6 }} />
         <View style={{ position: 'absolute', bottom: 6, right: 6, width: 24, height: 24, borderRadius: 12,
           backgroundColor: 'rgba(2,8,23,0.72)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)',
@@ -182,6 +182,8 @@ export function Rail({ title, items, onPressItem, onSeeAll, badge }: {
   title: string; items: Title[]; onPressItem: (t: Title) => void;
   onSeeAll?: () => void; badge?: string;
 }) {
+  // Warm disk cache for the whole rail so scrolling never hits blanks.
+  useEffect(() => { prefetchImages((items ?? []).map((i) => i.cover), 220); }, [items]);
   if (!items?.length) return null;
   const { colors } = useTheme();
   const t = title.toLowerCase();
@@ -194,7 +196,7 @@ export function Rail({ title, items, onPressItem, onSeeAll, badge }: {
       <FlatList horizontal data={items} keyExtractor={(i, idx) => `${i.id}-${idx}`}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 12, gap: 10 }}
-        initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
+        initialNumToRender={6} maxToRenderPerBatch={6} windowSize={7} removeClippedSubviews
         renderItem={({ item }) => <PosterCard item={item} width={82} onPress={() => onPressItem(item)} />} />
     </View>
   );
@@ -215,7 +217,7 @@ export function ContinueWatchingCard({ item, onPress, width = 336 }: {
       style={{ width, height: 92, flexDirection: 'row', borderRadius: 14, overflow: 'hidden',
         backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.glassBorder }}>
       <View style={{ width: 132, height: 92, backgroundColor: colors.card }}>
-        {item.cover ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
+        <CachedImage uri={item.cover} widthPx={360} recyclingKey={item.id} style={{ width: '100%', height: '100%' }} />
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
           <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(2,8,23,0.62)',
             alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.75)' }}>
@@ -248,9 +250,7 @@ export function SearchResultRow({ item, onPress }: { item: Title; onPress: () =>
     <PressableScale onPress={onPress} accessibilityLabel={item.title}
       style={[styles.resultRow, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
       <View style={{ width: 54, height: 78, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.card }}>
-        {item.cover ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-          : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name="film-outline" size={20} color={colors.muted} /></View>}
+        <CachedImage uri={item.cover} widthPx={160} recyclingKey={item.id} style={{ width: '100%', height: '100%' }} />
         <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 4, left: 4 }} />
       </View>
       <View style={{ flex: 1 }}>
