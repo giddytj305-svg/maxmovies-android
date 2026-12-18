@@ -22,6 +22,7 @@ import { CachedImage } from '../components/CachedImage';
 import { prefetchImages } from '../images';
 import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
 import type { HomeData, ProgressEntry, Title } from '../types';
+import { TeamAvatar, LivePill, fmtMatchTime, fmtKickoff, fmtDuration, scoreOf, openClip } from './SportsScreen';
 
 // Mockup category pills; everything else lives behind More (Drama included).
 const SHORTCUTS = [
@@ -388,16 +389,95 @@ export default function HomeScreen({ navigation }: any) {
         </ScrollView>
       </SectionFrame> : null}
 
-      {/* Sports */}
-      {sports.data?.matches?.length ? <SectionFrame>
-        <SectionHeader title="Live Sports" icon="football" onSeeAll={() => navigation.navigate('Sports')} />
-        {sports.data.matches.slice(0, 4).map((m) => (
-          <PressableScale key={m.id} onPress={() => navigation.navigate('Sports')}
-            style={[styles.matchCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
-            <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 12 }}>{m.league} • {m.live ? 'LIVE' : m.status}</Text>
-            <Text style={{ color: colors.text, fontWeight: '700', marginTop: 4 }}>{m.team1?.name} vs {m.team2?.name}</Text>
-            <Text style={{ color: colors.muted, fontSize: 12 }}>{new Date(m.startTime).toLocaleString()}</Text>
+      {/* Live Sports (v2 sketch): logo-vs-logo cards, tap opens the match
+          page; compact highlights strip underneath. Real API fields only. */}
+      {(sports.data?.matches?.length || sports.data?.highlights?.length) ? <SectionFrame>
+        <SectionHeader title="Live Sports" icon="football"
+          badge={sports.data?.matches?.some((m) => m.live) ? `${sports.data.matches.filter((m) => m.live).length} LIVE` : undefined}
+          onSeeAll={() => navigation.navigate('Sports')} />
+        {(sports.data?.matches ?? []).slice()
+          .sort((a, b) => Number(b.live) - Number(a.live) || a.startTime - b.startTime)
+          .slice(0, 4).map((m) => (
+          <PressableScale key={m.id} accessibilityLabel={`${m.team1?.name} vs ${m.team2?.name}`}
+            onPress={() => navigation.navigate('SportsMatch', { match: m })}
+            style={[styles.matchCard, { backgroundColor: colors.glass,
+              borderColor: m.live ? colors.live : colors.glassBorder }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text numberOfLines={1} style={{ color: colors.accent, fontWeight: '800', fontSize: 12, flex: 1 }}>
+                {[m.league, m.round].filter(Boolean).join(' • ')}
+              </Text>
+              {m.live ? <LivePill /> : (
+                <View style={{ backgroundColor: colors.accentSoft, paddingHorizontal: 8, paddingVertical: 3,
+                  borderRadius: 999, borderWidth: 1, borderColor: colors.glassBorder }}>
+                  <Text style={{ color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 }}>
+                    {m.ended ? 'FT' : fmtMatchTime(m.startTime)}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: 12 }}>
+              {[m.team1, m.team2].map((team, i) => (
+                <React.Fragment key={i}>
+                  {i === 1 ? (
+                    <View style={{ alignItems: 'center', minWidth: 76, paddingTop: 4 }}>
+                      <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900' }}>
+                        {m.live || m.ended ? `${scoreOf(m.team1)} : ${scoreOf(m.team2)}` : 'vs'}
+                      </Text>
+                      <Text numberOfLines={1} style={{ color: m.live ? colors.live : colors.muted,
+                        fontSize: 10.5, fontWeight: '800', marginTop: 3 }}>
+                        {m.live ? 'LIVE now' : m.ended ? 'Full time' : fmtKickoff(m.startTime)}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={{ flex: 1, alignItems: 'center' }}>
+                    <TeamAvatar name={team?.name} avatar={team?.avatar} size={56} />
+                    <Text numberOfLines={2} style={{ color: colors.text, fontSize: 13, fontWeight: '800',
+                      textAlign: 'center', marginTop: 7, lineHeight: 17, minHeight: 34 }}>
+                      {team?.name || (i === 0 ? 'Home' : 'Away')}
+                    </Text>
+                    {team?.abbreviation ? (
+                      <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 }}>
+                        {team.abbreviation}
+                      </Text>
+                    ) : null}
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
           </PressableScale>))}
+        {sports.data?.highlights?.length ? (
+          <>
+            <SectionHeader title="Highlights" icon="flash-outline"
+              badge={`${sports.data.highlights.length} clips`}
+              onSeeAll={() => navigation.navigate('SportsClips')} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
+              {sports.data.highlights.slice(0, 10).map((c, i) => (
+                <PressableScale key={`${c.id || c.url}-${i}`} style={{ width: 176 }}
+                  accessibilityLabel={c.title || 'Highlight'} onPress={() => openClip(navigation, c)}>
+                  <View style={{ width: 176, height: 99, borderRadius: tokens.radiusPoster, overflow: 'hidden',
+                    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
+                    <CachedImage uri={c.cover} widthPx={420} recyclingKey={c.id} style={{ width: '100%', height: '100%' }} />
+                    <View style={{ position: 'absolute', right: 7, bottom: 7, width: 30, height: 30, borderRadius: 15,
+                      backgroundColor: colors.badgeBg, alignItems: 'center', justifyContent: 'center',
+                      borderWidth: 1, borderColor: colors.glassBorder }}>
+                      <Ionicons name="play" size={14} color="#fff" style={{ marginLeft: 1 }} />
+                    </View>
+                    {c.durationSec ? (
+                      <View style={{ position: 'absolute', left: 7, top: 7, paddingHorizontal: 6, paddingVertical: 2,
+                        borderRadius: 6, backgroundColor: colors.badgeBg }}>
+                        <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '800' }}>{fmtDuration(c.durationSec)}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12, fontWeight: '700',
+                    marginTop: 6, lineHeight: 16, minHeight: 32 }}>{c.title || 'Highlight'}</Text>
+                  {c.source ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5 }}>{c.source}</Text> : null}
+                </PressableScale>
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
       </SectionFrame> : null}
 
       {/* Music */}
@@ -465,6 +545,6 @@ const styles = StyleSheet.create({
   note: { paddingHorizontal: tokens.screenPad },
   liveCard: { width: 112, height: 112, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   liveBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, marginBottom: 10 },
-  matchCard: { marginHorizontal: PAD, marginBottom: 8, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
+  matchCard: { marginHorizontal: PAD, marginBottom: 10, padding: 14, borderRadius: tokens.radiusCard, borderWidth: 1 },
   newsCard: { flexDirection: 'row', gap: 10, marginHorizontal: PAD, marginBottom: 8, padding: 10, borderRadius: tokens.radiusCard, borderWidth: 1 },
 });

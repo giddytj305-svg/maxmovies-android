@@ -14,7 +14,7 @@ import PlayerScreen from './src/screens/PlayerScreen';
 import CastProfileScreen from './src/screens/CastProfileScreen';
 import { CatalogScreen, SectionListScreen, SearchScreen } from './src/screens/CatalogScreens';
 import { HollywoodScreen, CategoriesScreen } from './src/screens/CategoryScreens';
-import { SportsScreen, SportsMatchScreen } from './src/screens/SportsScreen';
+import { SportsScreen, SportsMatchScreen, SportsClipsScreen, SportsClipScreen, SportsLeagueScreen } from './src/screens/SportsScreen';
 import { LiveTVScreen, LivePlayerScreen } from './src/screens/LiveTvScreen';
 import MusicScreen from './src/screens/MusicScreen';
 import MusicPlayerScreen from './src/screens/MusicPlayerScreen';
@@ -187,6 +187,9 @@ function Root() {
         <Stack.Screen name="LivePlayer" component={LivePlayerScreen} />
         <Stack.Screen name="Sports" component={SportsScreen} />
         <Stack.Screen name="SportsMatch" component={SportsMatchScreen} />
+        <Stack.Screen name="SportsClips" component={SportsClipsScreen} />
+        <Stack.Screen name="SportsClip" component={SportsClipScreen} />
+        <Stack.Screen name="SportsLeague" component={SportsLeagueScreen} />
         <Stack.Screen name="Music" component={MusicScreen} />
         <Stack.Screen name="MusicPlayer" component={MusicPlayerScreen} />
         <Stack.Screen name="Drama" component={DramaScreen} />

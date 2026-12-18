@@ -1,4 +1,4 @@
-import type { Title, Novel, NewsItem, LiveChannel, SportsMatch, SportsFeedEvent, StreamSource, CastMember, QualityPreference, DownloadKind, MusicItem } from './types';
+import type { Title, Novel, NewsItem, LiveChannel, SportsMatch, SportsFeedEvent, SportsClip, StreamSource, CastMember, QualityPreference, DownloadKind, MusicItem } from './types';
 import type { DramaSeries } from './api/dramaDirect';
 import type { OfflineDramaEpisode } from './screens/OfflineDramaScreen';
 export type RootStackParamList = {
@@ -45,4 +45,7 @@ export type RootStackParamList = {
   Settings: undefined;
   LivePlayer: { channel: LiveChannel };
   SportsMatch: { match?: SportsMatch; event?: SportsFeedEvent };
+  SportsClips: undefined;
+  SportsClip: { clip: SportsClip };
+  SportsLeague: { league?: string };
 };

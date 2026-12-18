@@ -1,11 +1,11 @@
 {
   "mandatory": false,
   "notes": [
-    "Series/catalog single compact MaxMovies header",
-    "Novels pill after Series on Home",
-    "Music: fullscreen, artwork audio mode, screen-off background play, equalizer presets + phone EQ panel"
+    "Live Sports on Home: team-logo score cards + highlights strip",
+    "Match page filled: more from same league, highlights/replays, one Watch button",
+    "New Highlights & Replays, clip and league fixtures pages"
   ],
-  "title": "Music + Header Fixes",
+  "title": "Sports v2",
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
-  "version": "1.2.4"
+  "version": "1.2.5"
 }
