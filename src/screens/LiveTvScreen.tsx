@@ -214,6 +214,7 @@ export function LiveTVScreen({ navigation }: any) {
       directSources: liveSources(channel),
       live: true,
       liveCategory: channel.category,
+      liveChannelId: channel.id,
       cover: channel.logo,
     });
   }, [navigation]);
@@ -457,6 +458,7 @@ export function LivePlayerScreen({ route, navigation }: any) {
         directSources: liveSources({ ...channel, url }),
         live: true,
         liveCategory: channel.category,
+      liveChannelId: channel.id,
         cover: channel.logo,
       });
     }

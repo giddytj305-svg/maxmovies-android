@@ -1,11 +1,10 @@
 {
   "mandatory": false,
   "notes": [
-    "No demo player: upcoming matches show kickoff countdown, player only when a stream exists",
-    "Replay pages filled: this match, more from league, more replays/highlights",
-    "Match pages never empty: latest highlights/replays and more matches"
+    "Live TV player: other channels from same category, favourites and recent below the stream \u2014 tap to switch",
+    "Footer no longer overlaps phone navigation buttons"
   ],
-  "title": "Sports player + replay fix",
+  "title": "Live TV channels + footer fix",
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
-  "version": "1.2.6"
+  "version": "1.2.7"
 }

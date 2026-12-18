@@ -16,7 +16,7 @@ export type RootStackParamList = {
     // Live mode (Live TV / sports): live HLS chrome (no seek bar) and
     // the channel category shown next to the LIVE badge. Playlist
     // failover travels via directSources above.
-    live?: boolean; liveCategory?: string;
+    live?: boolean; liveCategory?: string; liveChannelId?: string;
     preferredQuality?: QualityPreference; downloadKind?: DownloadKind; downloadKey?: string;
   };
   SectionList: { sectionTitle: string };

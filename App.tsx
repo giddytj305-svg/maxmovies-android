@@ -6,6 +6,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import HomeScreen from './src/screens/HomeScreen';
@@ -52,8 +53,13 @@ const TAB_META: Record<string, { label: string; icon: string }> = {
  *  removed from the footer. Compact icons/labels for six buttons. */
 function MockupTabBar({ state, navigation }: any) {
   const { colors } = useTheme();
+  // Phone navigation buttons (gesture/3-button bar) sit below the footer:
+  // reserve the bottom safe-area inset so footer buttons never overlap
+  // the phone controls (Max, 2026-12-19).
+  const insets = useSafeAreaInsets();
   return (
-    <View style={{ flexDirection: 'row', height: 62, backgroundColor: colors.surface,
+    <View style={{ flexDirection: 'row', height: 62 + insets.bottom, paddingBottom: insets.bottom,
+      backgroundColor: colors.surface,
       borderTopWidth: 1, borderTopColor: colors.glassBorder, paddingHorizontal: 4 }}>
       {state.routes.map((route: any, index: number) => {
         const meta = TAB_META[route.name];
@@ -214,8 +220,10 @@ function Root() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider><Root /></ThemeProvider>
-    </QueryClientProvider>
+    <SafeAreaProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider><Root /></ThemeProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>
   );
 }

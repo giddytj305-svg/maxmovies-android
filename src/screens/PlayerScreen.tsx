@@ -21,7 +21,9 @@ import { markDownloadWatched, startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { shareTitle } from '../shareTitle';
-import type { StreamSource, SubtitleTrack, QualityPreference } from '../types';
+import type { StreamSource, SubtitleTrack, QualityPreference, LiveChannel } from '../types';
+import { liveTvService } from '../api/liveTvService';
+import { liveTvStore } from '../storage/liveTv';
 
 interface Cue { start: number; end: number; text: string }
 function parseSrt(raw: string): Cue[] {
@@ -125,6 +127,81 @@ const ATTEMPT_TIMEOUT_MS = 6000; // watchdog: no readyToPlay -> next/fail
 const LIVE_ATTEMPT_TIMEOUT_MS = 14000; // live HLS gets longer to reach readyToPlay
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 type Menu = 'quality' | 'subtitles' | 'speed' | null;
+
+
+/** Live TV below-player fill (Max, 2026-12-19): other channels in the
+ *  same category as the one streaming, plus favourites/recent, so the
+ *  page is never empty. Tapping switches channel in place. */
+function LiveChannelRails({ currentId, category, navigation }: any) {
+  const { colors } = useTheme();
+  const [catalogue, setCatalogue] = useState<LiveChannel[]>([]);
+  const [favourites, setFavourites] = useState<string[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    liveTvService.catalogue().then((r) => { if (alive) setCatalogue(r.channels); }).catch(() => {});
+    liveTvStore.getFavourites().then((f) => { if (alive) setFavourites(f); }).catch(() => {});
+    liveTvStore.getRecent().then((r) => { if (alive) setRecentIds(r.map((x) => x.id)); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const byId = useMemo(() => new Map(catalogue.map((c) => [c.id, c])), [catalogue]);
+  const sameCategory = catalogue.filter((c) => c.id !== currentId && (c.category ?? 'General') === (category ?? 'General'));
+  const favChannels = favourites.map((id) => byId.get(id)).filter((c): c is LiveChannel => !!c && c.id !== currentId);
+  const recentChannels = recentIds.map((id) => byId.get(id)).filter((c): c is LiveChannel => !!c && c.id !== currentId);
+  const switchChannel = (channel: LiveChannel) => {
+    liveTvStore.recordRecent(channel.id).catch(() => {});
+    navigation.replace('Player', {
+      title: channel.name, directUrl: channel.url,
+      directSources: [channel.url, ...(channel.alternates ?? [])].map((url, i) => ({
+        id: `${channel.id}-${i}`, url, label: 'Live', format: 'HLS', resolution: 0, size: 0,
+      })),
+      live: true, liveCategory: channel.category, liveChannelId: channel.id, cover: channel.logo,
+    });
+  };
+  const rail = (title: string, list: LiveChannel[]) => list.length ? (
+    <View key={title}>
+      <SectionHeader title={title} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 12, gap: 10 }}>
+        {list.slice(0, 24).map((channel) => (
+          <Pressable key={channel.id} onPress={() => switchChannel(channel)}
+            accessibilityLabel={`Switch to ${channel.name} live`}
+            style={{ width: 132, padding: 12, borderRadius: 16, borderWidth: 1,
+              backgroundColor: colors.glass, borderColor: colors.glassBorder }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              {channel.logo ? (
+                <CachedImage uri={channel.logo} widthPx={140} contentFit="contain" recyclingKey={channel.id}
+                  style={{ width: 44, height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.glassBorder }} />
+              ) : (
+                <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: colors.card,
+                  alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="tv-outline" size={22} color={colors.accent} />
+                </View>
+              )}
+              <View style={{ backgroundColor: colors.live, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                <Text style={{ color: '#fff', fontSize: 9, fontWeight: '900' }}>● LIVE</Text>
+              </View>
+            </View>
+            <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800', fontSize: 13, marginTop: 9, lineHeight: 16, minHeight: 32 }}>
+              {channel.name}
+            </Text>
+            <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
+              {channel.category ?? 'General'} · Tap to switch
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  ) : null;
+  if (!catalogue.length) return null;
+  return (
+    <>
+      {rail(`More ${category ?? 'Live'} channels`, sameCategory)}
+      {rail('Favourite channels', favChannels)}
+      {rail('Recently watched', recentChannels)}
+    </>
+  );
+}
 
 export default function PlayerScreen({ route, navigation }: any) {
   useKeepAwake();
@@ -876,6 +953,10 @@ export default function PlayerScreen({ route, navigation }: any) {
             {p.id ? actionBtn('share-social-outline', 'Share', doShare) : null}
           </View>
 
+          {isLive && p.liveChannelId ? (
+            <LiveChannelRails currentId={p.liveChannelId} category={p.liveCategory} navigation={navigation} />
+          ) : null}
+
           {seasons.length ? (
             <View>
               <SectionHeader title="Episodes" />
@@ -951,7 +1032,7 @@ export default function PlayerScreen({ route, navigation }: any) {
     <View style={{ flex: 1, backgroundColor: isFullscreen ? '#000' : colors.bg }}>
       <StatusBar hidden={isFullscreen} barStyle="light-content" backgroundColor="#000" />
       {isFullscreen ? playerBlock : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 + insets.bottom }}>
           <BrandHeader navigation={navigation} compact style={{ paddingTop: insets.top + 8, paddingBottom: 8 }} />
           {playerBlock}
           {belowContent}
