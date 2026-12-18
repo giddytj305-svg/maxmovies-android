@@ -14,8 +14,7 @@ export const MUSIC_GENRES = [
 export const DEFAULT_MUSIC_GENRE = 'Afrobeats';
 
 export type MusicRepeatMode = 'off' | 'all' | 'one';
-export type MusicEqPreset = 'flat' | 'bass' | 'vocal' | 'treble' | 'loud';
-export interface MusicPrefs { shuffle: boolean; repeat: MusicRepeatMode; eq?: MusicEqPreset }
+export interface MusicPrefs { shuffle: boolean; repeat: MusicRepeatMode }
 
 const KEYS = {
   favorites: 'maxmovies:musicFavorites',

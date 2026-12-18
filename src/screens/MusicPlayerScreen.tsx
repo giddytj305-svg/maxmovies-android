@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import * as IntentLauncher from 'expo-intent-launcher';
 import { useImmersive } from '../immersive';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
@@ -37,7 +36,7 @@ import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { tokens } from '../theme';
 import {
-  musicStore, musicArtistLine, musicMetaLine, type MusicRepeatMode, type MusicEqPreset,
+  musicStore, musicArtistLine, musicMetaLine, type MusicRepeatMode,
 } from '../music';
 import type { MusicItem, QualityPreference, StreamSource } from '../types';
 
@@ -71,14 +70,6 @@ function sourceFor(stream: StreamSource) {
 const MAX_SOURCE_ATTEMPTS = 4; // hard cap per track; manual Retry resets
 const ATTEMPT_TIMEOUT_MS = 6000; // watchdog: no readyToPlay -> next source/fail
 
-const EQ_PRESETS: { id: MusicEqPreset; label: string; gain: number }[] = [
-  { id: 'flat', label: 'Flat', gain: 0.9 },
-  { id: 'bass', label: 'Bass Boost', gain: 1 },
-  { id: 'vocal', label: 'Vocal', gain: 0.95 },
-  { id: 'treble', label: 'Treble', gain: 0.92 },
-  { id: 'loud', label: 'Loudness', gain: 1 },
-];
-
 export default function MusicPlayerScreen({ route, navigation }: any) {
   // No useKeepAwake: screen may turn off, audio keeps playing (background).
   const { colors } = useTheme();
@@ -111,7 +102,6 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   const [scrubSec, setScrubSec] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [artworkMode, setArtworkMode] = useState(false);
-  const [eq, setEq] = useState<MusicEqPreset>('loud');
   useImmersive(isFullscreen);
 
   const triedRef = useRef<Set<string>>(new Set());
@@ -270,44 +260,23 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   }, [item?.id]);
 
   useEffect(() => {
-    musicStore.getPrefs().then((p) => { setShuffle(!!p.shuffle); setRepeat(p.repeat ?? 'off'); if (p.eq) setEq(p.eq); }).catch(() => {});
+    musicStore.getPrefs().then((p) => { setShuffle(!!p.shuffle); setRepeat(p.repeat ?? 'off'); }).catch(() => {});
     store.getQuality().then(setQualityPref).catch(() => {});
     ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
     return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
   }, []);
 
-  const persistPrefs = (next: { shuffle: boolean; repeat: MusicRepeatMode; eq: MusicEqPreset }) =>
+  const persistPrefs = (next: { shuffle: boolean; repeat: MusicRepeatMode }) =>
     musicStore.setPrefs(next).catch(() => {});
   const toggleShuffle = () => {
     const next = !shuffle;
     setShuffle(next);
-    persistPrefs({ shuffle: next, repeat, eq });
+    persistPrefs({ shuffle: next, repeat });
   };
   const cycleRepeat = () => {
     const next: MusicRepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
     setRepeat(next);
-    persistPrefs({ shuffle, repeat: next, eq });
-  };
-  // Equalizer: expo-video exposes no native EQ bands, so presets set
-  // the output level and the deep bands open the phone's own audio
-  // effects panel (honest limit, no fake sliders).
-  const applyEq = useCallback((preset: MusicEqPreset) => {
-    const gain = EQ_PRESETS.find((x) => x.id === preset)?.gain ?? 1;
-    try { (player as any).volume = gain; } catch { /* ignore */ }
-  }, [player]);
-  useEffect(() => { applyEq(eq); }, [eq, applyEq, item?.id]);
-  const pickEq = (preset: MusicEqPreset) => {
-    setEq(preset);
-    persistPrefs({ shuffle, repeat, eq: preset });
-  };
-  const openPhoneEq = async () => {
-    try {
-      await IntentLauncher.startActivityAsync(
-        'android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL',
-        { extra: { 'android.media.extra.PACKAGE_NAME': 'com.max.maxmovies' } });
-    } catch {
-      showDialog('Equalizer', 'Your phone has no system equalizer panel. The presets above still apply.');
-    }
+    persistPrefs({ shuffle, repeat: next });
   };
   const toggleFullscreen = async () => {
     const next = !isFullscreen;
@@ -763,34 +732,10 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
                 : 'Last track in queue.'}
         </Text>
 
-        {/* Equalizer presets + phone EQ panel */}
-        <SectionHeader title="Equalizer" badge={EQ_PRESETS.find((x) => x.id === eq)?.label} />
-        <View style={{ paddingHorizontal: tokens.screenPad }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {EQ_PRESETS.map((preset) => (
-              <Pressable key={preset.id} onPress={() => pickEq(preset.id)}
-                accessibilityRole="button" accessibilityLabel={`Equalizer ${preset.label}`}
-                accessibilityState={{ selected: eq === preset.id }}
-                style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1,
-                  backgroundColor: eq === preset.id ? colors.accent : colors.glass,
-                  borderColor: eq === preset.id ? colors.accent : colors.glassBorder }}>
-                <Text style={{ color: eq === preset.id ? colors.onAccent : colors.text,
-                  fontWeight: '800', fontSize: 12.5 }}>{preset.label}</Text>
-              </Pressable>
-            ))}
-            <Pressable onPress={openPhoneEq} accessibilityRole="button" accessibilityLabel="Open phone equalizer"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14,
-                paddingVertical: 9, borderRadius: 999, borderWidth: 1,
-                backgroundColor: colors.glass, borderColor: colors.accent }}>
-              <Ionicons name="options-outline" size={15} color={colors.accent} />
-              <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 12.5 }}>Phone EQ</Text>
-            </Pressable>
-          </View>
-          <Text style={{ color: colors.muted, fontSize: 11.5, lineHeight: 16, marginTop: 9 }}>
-            Presets tune output level for best sound; Phone EQ opens your device equalizer for deep bass/treble bands.
-            Audio keeps playing with screen off — control it from the notification.
-          </Text>
-        </View>
+        <Text style={{ color: colors.muted, fontSize: 11.5, lineHeight: 16, textAlign: 'center',
+          paddingHorizontal: tokens.screenPad, marginTop: 10 }}>
+          Audio keeps playing with screen off — control it from the notification.
+        </Text>
 
         {/* Queue */}
         <SectionHeader title="Queue" badge={`${queue.length}`} />

@@ -119,7 +119,7 @@ function HomeSkeleton() {
           <Text style={{ color: colors.muted, fontSize: 11 }}>{'Stream \u2022 Download \u2022 Enjoy'}</Text>
         </View>
       </View>
-      <Skeleton width="92%" height={205} radius={18} style={{ marginHorizontal: PAD }} />
+      <Skeleton width="94%" height={248} radius={22} style={{ marginHorizontal: 10 }} />
       <View style={{ flexDirection: 'row', gap: 10, padding: tokens.screenPad }}>
         {[86, 86, 96, 86].map((w, i) => <Skeleton key={i} width={w} height={38} radius={999} />)}
       </View>
@@ -215,20 +215,25 @@ export default function HomeScreen({ navigation }: any) {
   const heroLine2 = heroWords.slice(heroSplit).join(' ');
   const renderHero = () => hero ? (
     <View>
-      <View style={{ marginHorizontal: PAD, height: 218, borderRadius: 18, overflow: 'hidden',
-        backgroundColor: '#000', borderWidth: 1, borderColor: colors.glassBorder }}>
+      <View style={{ marginHorizontal: 10, height: 248, borderRadius: 22, overflow: 'hidden',
+        backgroundColor: '#000' }}>
         {prevHero ? <CachedImage uri={prevHero.backdrop || prevHero.cover} widthPx={720} priority="high" style={StyleSheet.absoluteFill} /> : null}
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: heroFade, transform: [{ scale: heroZoom }] }]}>
           <CachedImage uri={hero.backdrop || hero.cover} widthPx={720} priority="high" recyclingKey={hero.id} style={StyleSheet.absoluteFill} />
           <HeroTrailer hero={hero} active={isFocused && heroVisible} online={online} />
         </Animated.View>
-        <View style={{ position: 'absolute', top: 13, left: 14, flexDirection: 'row', alignItems: 'center', gap: 5,
-          paddingHorizontal: 10, paddingVertical: 4.5, borderRadius: 999,
-          backgroundColor: 'rgba(2,8,23,0.55)', borderWidth: 1, borderColor: 'rgba(90,160,255,0.65)' }}>
-          <Ionicons name="star" size={11} color="#fff" />
-          <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '900', letterSpacing: 0.8 }}>FEATURED</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: 0, width: '88%', height: 168 }}>
+          {[0.02, 0.07, 0.14, 0.23, 0.34, 0.46, 0.58].map((a, i) => (
+            <View key={i} style={{ flex: 1, backgroundColor: `rgba(0,0,0,${a})` }} />
+          ))}
         </View>
-        <Animated.View style={{ position: 'absolute', left: 16, right: 16, bottom: 15, opacity: heroContent,
+        <View style={{ position: 'absolute', top: 12, left: 14, flexDirection: 'row', alignItems: 'center', gap: 5,
+          paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,
+          backgroundColor: 'rgba(2,8,23,0.42)', borderWidth: 1, borderColor: 'rgba(140,190,255,0.38)' }}>
+          <Ionicons name="star" size={9} color="#fff" />
+          <Text style={{ color: '#fff', fontSize: 9, fontWeight: '800', letterSpacing: 0.7 }}>FEATURED</Text>
+        </View>
+        <Animated.View style={{ position: 'absolute', left: 16, right: 16, bottom: 16, alignItems: 'flex-start', opacity: heroContent,
           transform: [{ translateY: heroContent.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }}>
           <Text style={styles.heroTitle} numberOfLines={2}>
             {heroLine1}{heroLine2 ? <Text style={{ color: colors.accent }}>{'\n'}{heroLine2}</Text> : null}
@@ -247,8 +252,8 @@ export default function HomeScreen({ navigation }: any) {
               <Ionicons name="play" size={16} color="#fff" /><Text style={styles.heroBtnText}>Play Now</Text>
             </PressableScale>
             <PressableScale onPress={() => openTitle(hero)} accessibilityLabel={`More info ${hero.title}`}
-              style={[styles.heroBtn, { backgroundColor: 'rgba(2,8,23,0.62)', borderWidth: 1,
-                borderColor: 'rgba(255,255,255,0.4)', paddingHorizontal: 17 }]}>
+              style={[styles.heroBtn, { backgroundColor: 'rgba(0,0,0,0.16)', borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.34)', paddingHorizontal: 17 }]}>
               <Ionicons name="information-circle-outline" size={17} color="#fff" />
               <Text style={styles.heroBtnText}>More Info</Text>
             </PressableScale>

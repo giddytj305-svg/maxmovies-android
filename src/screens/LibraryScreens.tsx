@@ -74,6 +74,26 @@ function Row({ icon, label, onPress }: any) {
   </Pressable>;
 }
 
+function DeveloperCard() {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18,
+      borderWidth: 1, marginTop: 6, backgroundColor: colors.card, borderColor: colors.border }}>
+      <Image source={require('../../assets/developer-max.jpg')}
+        style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: colors.accent }}
+        accessibilityLabel="Max, developer of MaxMovies" />
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: colors.accent, fontSize: 10.5, fontWeight: '900', letterSpacing: 1 }}>DEVELOPER</Text>
+        <Text style={{ color: colors.text, fontSize: 19, fontWeight: '900', marginTop: 2 }}>Max</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 2 }}>
+          JavaScript & backend developer. Thanks for using MaxMovies — enjoy every moment.
+        </Text>
+        <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700', marginTop: 5 }}>— Regards, Max</Text>
+      </View>
+    </View>
+  );
+}
+
 export function ProfileScreen({ navigation }: any) {
   const { colors } = useTheme();
   const [profile, setProfile] = useState<LocalProfile>({ name: 'Guest', color: '#2F7CFF', icon: 'person' });
@@ -202,8 +222,9 @@ export function SettingsScreen({ navigation }: any) {
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 24 }}>
         Default quality for playback. If it isn't available for a title, the closest quality plays automatically.
       </Text>
-      <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>App</Text>
+      <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>About</Text>
       <Text style={{ color: colors.muted, marginBottom: 12 }}>MaxMovies v{currentVersion()} • Developed by Max</Text>
+      <View style={{ marginBottom: 16 }}><DeveloperCard /></View>
       <Pressable onPress={checkUpdate} style={{ backgroundColor: colors.accent, padding: 14, borderRadius: 26, alignItems: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '900' }}>Check for Updates</Text></Pressable>
       {updateText ? <Text style={{ color: colors.muted, marginTop: 12, textAlign: 'center' }}>{updateText}</Text> : null}

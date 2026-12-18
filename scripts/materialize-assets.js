@@ -2,7 +2,7 @@
 // the UTF-8-only GitHub connector; decode them on install (local + CI).
 const fs = require('fs');
 const path = require('path');
-const assets = ['icon.png','adaptive-foreground.png','adaptive-background.png','adaptive-monochrome.png','splash-icon.png','notification-icon.png'];
+const assets = ['icon.png','adaptive-foreground.png','adaptive-background.png','adaptive-monochrome.png','splash-icon.png','notification-icon.png','developer-max.jpg'];
 for (const name of assets) {
   const src = path.join(__dirname, '..', 'assets', name + '.b64');
   const dst = path.join(__dirname, '..', 'assets', name);

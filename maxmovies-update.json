@@ -1,10 +1,11 @@
 {
   "mandatory": false,
   "notes": [
-    "Live TV player: other channels from same category, favourites and recent below the stream \u2014 tap to switch",
-    "Footer no longer overlaps phone navigation buttons"
+    "Bigger, cleaner Home hero with readable titles",
+    "Developer regards card in Account",
+    "Music player simplified"
   ],
-  "title": "Live TV channels + footer fix",
+  "title": "Hero polish + developer card",
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
-  "version": "1.2.7"
+  "version": "1.2.8"
 }
