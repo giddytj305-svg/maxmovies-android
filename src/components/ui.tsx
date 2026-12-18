@@ -130,7 +130,8 @@ export function Chip({ label, active, onPress, icon }: {
 
 export function PosterCard({ item, onPress, width = 96 }: { item: Title; onPress: () => void; width?: number }) {
   const { colors } = useTheme();
-  const meta = [item.year, item.genre || (item.isSeries ? 'Series' : 'Movie')].filter(Boolean).join('  •  ');
+  const genre = (item.genre || '').replace(/[\[\]"]/g, '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 2).join(' • ');
+  const meta = [item.year, genre || (item.isSeries ? 'Series' : 'Movie')].filter(Boolean).join('  •  ');
   return (
     <PressableScale onPress={onPress} style={{ width }} accessibilityLabel={item.title}>
       <View style={{ width, height: width * tokens.posterAspect, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
@@ -145,8 +146,8 @@ export function PosterCard({ item, onPress, width = 96 }: { item: Title; onPress
           </View>
         ) : null}
       </View>
-      <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{item.title}</Text>
-      {meta ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: tokens.type.meta, marginTop: 2 }}>{meta}</Text> : null}
+      <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12, fontWeight: '700', marginTop: 6, lineHeight: 15, height: 15 }}>{item.title}</Text>
+      <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{meta}</Text>
     </PressableScale>
   );
 }
@@ -162,9 +163,9 @@ export function Rail({ title, items, onPressItem, onSeeAll, badge }: {
       <SectionHeader title={title} onSeeAll={onSeeAll} badge={badge} />
       <FlatList horizontal data={items} keyExtractor={(i, idx) => `${i.id}-${idx}`}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 14, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}
         initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
-        renderItem={({ item }) => <PosterCard item={item} onPress={() => onPressItem(item)} />} />
+        renderItem={({ item }) => <PosterCard item={item} width={90} onPress={() => onPressItem(item)} />} />
     </View>
   );
 }
@@ -320,5 +321,5 @@ const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
   resultRow: { flexDirection: 'row', alignItems: 'center', gap: 13, marginHorizontal: tokens.screenPad, marginBottom: 11, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   playPill: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, marginTop: 9 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, marginTop: 16, marginBottom: 8 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, marginTop: 18, marginBottom: 9, minHeight: 24 },
 });

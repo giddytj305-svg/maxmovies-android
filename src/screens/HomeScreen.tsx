@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Image, RefreshControl, StyleSheet, FlatList, useWindowDimensions } from 'react-native';
+import { View, Text, ScrollView, Image, RefreshControl, StyleSheet, FlatList, useWindowDimensions, Animated, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -9,7 +9,6 @@ import { movieService } from '../api/movieService';
 import { liveTvService } from '../api/liveTvService';
 import { sportsService } from '../api/sportsService';
 import { musicService } from '../api/musicService';
-import { fetchDramaCatalogue, type DramaSeries } from '../api/dramaDirect';
 import { novelsService } from '../api/novelsService';
 import { newsService } from '../api/newsService';
 import { useTheme } from '../context/ThemeContext';
@@ -33,9 +32,14 @@ const SHORTCUTS = [
 ] as const;
 
 
-const PAD = 14;
+const PAD = 12; // website mobile --padding-sides
 const GAP = 8;
 const trailerCache = new Map<string, string>();
+/** Website cards show one clean meta line; API genres arrive comma/array-like. */
+function cleanGenre(raw?: string): string {
+  if (!raw) return '';
+  return raw.replace(/[\[\]"]/g, '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 2).join(' • ');
+}
 
 /** MovieBox-style hero trailer: muted, looping, slow-motion feel
  *  (0.75x), poster underneath as instant fallback. Only the active
@@ -44,6 +48,7 @@ const trailerCache = new Map<string, string>();
 function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
   const [url, setUrl] = useState<string>(hero.trailer || trailerCache.get(hero.id) || '');
   const [ready, setReady] = useState(false);
+  const fade = useRef(new Animated.Value(0)).current;
   const loadedRef = useRef('');
   const player = useVideoPlayer(null, (pl) => {
     try { pl.loop = true; pl.muted = true; (pl as any).playbackRate = 0.75; } catch { /* older build */ }
@@ -60,16 +65,16 @@ function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
   }, [active, hero.id, url]);
   useEffect(() => {
     const sub = player.addListener('statusChange', (e: any) => {
-      if (e?.status === 'readyToPlay') setReady(true);
+      if (e?.status === 'readyToPlay') { setReady(true); Animated.timing(fade, { toValue: 1, duration: 1000, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }
       if (e?.status === 'error') setReady(false);
     });
     return () => sub.remove();
-  }, [player]);
+  }, [player, fade]);
   useEffect(() => {
     try {
       if (active && url) {
         if (loadedRef.current !== url) {
-          loadedRef.current = url; setReady(false);
+          loadedRef.current = url; setReady(false); fade.setValue(0);
           player.replace({ uri: url });
           player.muted = true; player.loop = true;
           try { (player as any).playbackRate = 0.75; } catch { /* ignore */ }
@@ -79,12 +84,13 @@ function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
         player.pause();
       }
     } catch { /* poster fallback stays */ }
-  }, [active, url, player]);
+  }, [active, url, player, fade]);
   useEffect(() => () => { try { player.pause(); } catch { /* gone */ } }, [player]);
   if (!url) return null;
   return (
-    <VideoView player={player} style={[StyleSheet.absoluteFill, { opacity: ready ? 1 : 0 }]}
-      contentFit="cover" nativeControls={false} />
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: fade }]}>
+      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
+    </Animated.View>
   );
 }
 
@@ -95,7 +101,7 @@ function HomeSkeleton() {
       <View style={styles.topBar}>
         <Text style={{ color: colors.accent, fontSize: 21, fontWeight: '900' }}>MAX<Text style={{ color: colors.text }}>MOVIES</Text></Text>
       </View>
-      <Skeleton width="100%" height={330} radius={0} />
+      <Skeleton width="100%" height={340} radius={0} />
       <View style={{ flexDirection: 'row', gap: 10, padding: tokens.screenPad }}>
         {[86, 86, 96, 86].map((w, i) => <Skeleton key={i} width={w} height={38} radius={999} />)}
       </View>
@@ -111,10 +117,13 @@ export default function HomeScreen({ navigation }: any) {
   const [continueWatching, setContinueWatching] = useState<ProgressEntry[]>([]);
   const [myListIds, setMyListIds] = useState<Set<string>>(new Set());
   const [heroIndex, setHeroIndex] = useState(0);
+  const [prevHeroIndex, setPrevHeroIndex] = useState<number | null>(null);
+  const heroFade = useRef(new Animated.Value(1)).current;
+  const heroZoom = useRef(new Animated.Value(1)).current;
+  const heroContent = useRef(new Animated.Value(1)).current;
   const [heroVisible, setHeroVisible] = useState(true);
   const isFocused = useIsFocused();
-  const cardW = Math.max(88, Math.min(104, Math.floor((width - PAD * 2 - GAP * 3) / 3.5)));
-  const heroRef = useRef<FlatList<Title>>(null);
+  const cardW = Math.max(84, Math.min(96, Math.floor((width - PAD * 2 - GAP * 3) / 3.7))); // website mobile card 90px
 
   useFocusEffect(useCallback(() => {
     store.getProgress().then((list) => { const seen = new Set<string>(); setContinueWatching(list.filter((x) => { if (seen.has(x.id)) return false; seen.add(x.id); return true; })); });
@@ -128,32 +137,31 @@ export default function HomeScreen({ navigation }: any) {
   const live = useQuery({ queryKey: ['liveTvCatalogue'], queryFn: liveTvService.catalogue });
   const sports = useQuery({ queryKey: ['sportsHome'], queryFn: sportsService.home });
   const music = useQuery({ queryKey: ['musicHome'], queryFn: () => musicService.search('Afrobeats', 1) });
-  // Short Drama rail: phone-direct catalogue (cache + server row paint
-  // first inside the data layer). Small target for Home; the feed
-  // itself pages deeper. Long staleTime so Home does not re-sign
-  // catalogue requests on every visit.
-  const drama = useQuery({
-    queryKey: ['dramaHomeRail'],
-    queryFn: () => fetchDramaCatalogue({ targetEnglish: 16, maxPagesPerSource: 6 }),
-    staleTime: 30 * 60 * 1000,
-    retry: 0,
-  });
   const novels = useQuery({ queryKey: ['novelsHome'], queryFn: () => novelsService.search('love') });
   const news = useQuery({ queryKey: ['news'], queryFn: newsService.list });
 
   const heroes = (home.data?.hero ?? []).slice(0, 8);
 
-  // Rotating hero: auto-advance every 6s while Home is focused; the timer
-  // resets whenever the index changes (including a manual swipe).
+  // Website hero is one featured title, not a fast pager: hold 10s,
+  // crossfade backdrop 900ms with a slow zoom, content rises gently.
+  const goHero = useCallback((next: number) => {
+    setHeroIndex((cur) => {
+      if (next === cur) return cur;
+      setPrevHeroIndex(cur);
+      heroFade.setValue(0); heroZoom.setValue(1); heroContent.setValue(0);
+      Animated.parallel([
+        Animated.timing(heroFade, { toValue: 1, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(heroZoom, { toValue: 1.06, duration: 10000, easing: Easing.linear, useNativeDriver: true }),
+        Animated.timing(heroContent, { toValue: 1, duration: 650, delay: 120, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      ]).start(() => setPrevHeroIndex(null));
+      return next;
+    });
+  }, [heroFade, heroZoom, heroContent]);
   useFocusEffect(useCallback(() => {
-    if (heroes.length < 2) return;
-    const t = setTimeout(() => {
-      const next = (heroIndex + 1) % heroes.length;
-      heroRef.current?.scrollToIndex({ index: next, animated: true });
-      setHeroIndex(next);
-    }, 8000);
+    if (heroes.length < 2 || !heroVisible) return;
+    const t = setTimeout(() => goHero((heroIndex + 1) % heroes.length), 10000);
     return () => clearTimeout(t);
-  }, [heroIndex, heroes.length]));
+  }, [heroIndex, heroes.length, heroVisible, goHero]));
 
   const openTitle = (t: Title) => navigation.navigate('Details', { id: t.id, title: t.title });
   const toggleList = async (t: Title) => {
@@ -165,46 +173,54 @@ export default function HomeScreen({ navigation }: any) {
     });
   };
   const refreshing = home.isRefetching;
-  const onRefresh = () => { home.refetch(); trending.refetch(); live.refetch(); sports.refetch(); music.refetch(); drama.refetch(); novels.refetch(); news.refetch(); };
-  const openDrama = (s: DramaSeries) => navigation.navigate('Drama', { id: s.id, series: s });
+  const onRefresh = () => { home.refetch(); trending.refetch(); live.refetch(); sports.refetch(); music.refetch(); novels.refetch(); news.refetch(); };
 
   if (home.isLoading) return <HomeSkeleton />;
   if (home.isError) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <ErrorState message="Could not load MaxMovies. Check your connection and try again." onRetry={() => home.refetch()} /></View>;
 
-  const renderHero = ({ item: hero, index }: { item: Title; index: number }) => (
-    <View style={{ width, height: 330, backgroundColor: '#000' }}>
-      <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-      <HeroTrailer hero={hero} active={isFocused && heroVisible && index === heroIndex} />
-      {/* No dark cover over artwork (Max 2026-12-17): text shadow only. */}
-      <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 10, left: PAD }} />
-      <View style={{ position: 'absolute', bottom: 14, left: PAD, right: PAD }}>
-        <Text style={{ color: colors.gold, fontWeight: '800', fontSize: 11, letterSpacing: 0.4, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
-          {hero.isSeries ? 'FEATURED SERIES' : 'FEATURED MOVIE'}
+  const hero = heroes[Math.min(heroIndex, heroes.length - 1)];
+  const prevHero = prevHeroIndex != null ? heroes[prevHeroIndex] : null;
+  const renderHero = () => hero ? (
+    <View style={{ width, height: 340, backgroundColor: '#000', overflow: 'hidden' }}>
+      {prevHero ? <Image source={{ uri: prevHero.backdrop || prevHero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: heroFade, transform: [{ scale: heroZoom }] }]}>
+        <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <HeroTrailer hero={hero} active={isFocused && heroVisible} />
+      </Animated.View>
+      <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 12, left: PAD }} />
+      {heroes.length > 1 ? (
+        <View style={styles.dots}>
+          {heroes.map((h, i) => (
+            <PressableScale key={h.id} onPress={() => goHero(i)} accessibilityLabel={`Featured ${i + 1}`} hitSlop={8}>
+              <View style={{ width: i === heroIndex ? 20 : 7, height: 7, borderRadius: 4,
+                backgroundColor: i === heroIndex ? colors.accent : 'rgba(255,255,255,0.45)' }} />
+            </PressableScale>
+          ))}
+        </View>
+      ) : null}
+      <Animated.View style={{ position: 'absolute', bottom: 16, left: PAD, right: PAD, opacity: heroContent,
+        transform: [{ translateY: heroContent.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }}>
+        <Text style={[styles.heroKicker, { color: colors.gold }]}>{hero.isSeries ? 'FEATURED SERIES' : 'FEATURED MOVIE'}</Text>
+        <Text style={styles.heroTitle} numberOfLines={2}>{hero.title}</Text>
+        <Text style={styles.heroMeta} numberOfLines={1}>
+          {[hero.year, hero.isSeries ? 'Series' : 'Movie', cleanGenre(hero.genre)].filter(Boolean).join('  •  ')}
         </Text>
-        <Text style={{ color: '#fff', fontSize: 23, fontWeight: '900', lineHeight: 27, marginTop: 3, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }} numberOfLines={2}>{hero.title}</Text>
-        <Text style={{ color: '#fff', marginTop: 3, fontSize: 12, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>
-          {[hero.year, hero.isSeries ? 'Series' : 'Movie', hero.genre].filter(Boolean).join('  •  ')}
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-          <PressableScale onPress={() => openTitle(hero)} style={[styles.heroBtn, { backgroundColor: '#fff' }]}>
-            <Ionicons name="play" size={18} color="#0B0E14" />
-            <Text style={{ color: '#0B0E14', fontWeight: '900', fontSize: 15 }}>Play</Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          <PressableScale onPress={() => openTitle(hero)} style={[styles.heroBtn, { flex: 1.05, backgroundColor: '#fff' }]}>
+            <Ionicons name="play" size={18} color="#0B0E14" /><Text style={[styles.heroBtnText, { color: '#0B0E14' }]}>Play</Text>
           </PressableScale>
-          <PressableScale onPress={() => toggleList(hero)}
-            style={[styles.heroBtn, { backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }]}>
+          <PressableScale onPress={() => toggleList(hero)} style={[styles.heroBtn, { flex: 1, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }]}>
             <Ionicons name={myListIds.has(hero.id) ? 'checkmark' : 'add'} size={18} color="#fff" />
-            <Text style={styles.heroBtnText}>{myListIds.has(hero.id) ? 'In My List' : 'My List'}</Text>
+            <Text style={styles.heroBtnText} numberOfLines={1}>{myListIds.has(hero.id) ? 'In My List' : 'My List'}</Text>
           </PressableScale>
-          <PressableScale onPress={() => openTitle(hero)}
-            style={[styles.heroBtn, { backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }]}>
-            <Ionicons name="information-circle-outline" size={18} color="#fff" />
-            <Text style={styles.heroBtnText}>Details</Text>
+          <PressableScale onPress={() => openTitle(hero)} style={[styles.heroBtn, { flex: 1, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }]}>
+            <Ionicons name="information-circle-outline" size={18} color="#fff" /><Text style={styles.heroBtnText}>Details</Text>
           </PressableScale>
         </View>
-      </View>
+      </Animated.View>
     </View>
-  );
+  ) : null;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} scrollEventThrottle={64}
@@ -229,30 +245,7 @@ export default function HomeScreen({ navigation }: any) {
         </View>
       </View>
 
-      {/* Rotating hero */}
-      {heroes.length ? (
-        <View>
-          <FlatList
-            ref={heroRef}
-            horizontal pagingEnabled data={heroes}
-            keyExtractor={(i) => i.id}
-            showsHorizontalScrollIndicator={false}
-            getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
-            onMomentumScrollEnd={(e) => setHeroIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-            renderItem={renderHero}
-          />
-          {heroes.length > 1 ? (
-            <View style={styles.dots}>
-              {heroes.map((h, i) => (
-                <View key={h.id} style={{
-                  width: i === heroIndex ? 20 : 7, height: 7, borderRadius: 4,
-                  backgroundColor: i === heroIndex ? colors.accent : 'rgba(255,255,255,0.4)',
-                }} />
-              ))}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
+      {renderHero()}
 
       {/* Category shortcuts */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false}
@@ -275,54 +268,6 @@ export default function HomeScreen({ navigation }: any) {
           )} />
       </> : null}
 
-      {/* Short Drama (vertical feed; stack screen like Music) */}
-      <SectionHeader title="Short Drama" badge="SWIPE & WATCH"
-        onSeeAll={() => navigation.navigate('Drama')} />
-      {drama.isLoading ? <SkeletonRow /> : drama.data?.items.length ? (
-        <FlatList horizontal data={drama.data.items.slice(0, 12)} keyExtractor={(i) => i.id}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}
-          renderItem={({ item }) => (
-            <PressableScale style={{ width: cardW }} onPress={() => openDrama(item)}
-              accessibilityLabel={item.title}>
-              <View style={{ width: cardW, height: cardW * 1.5, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
-                {item.cover
-                  ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-                  : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                      <Ionicons name="phone-portrait-outline" size={30} color={colors.muted} /></View>}
-                <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 7, left: 7 }} />
-                <View style={[styles.dramaBadge, { backgroundColor: colors.badgeBg }]}>
-                  <Ionicons name="play" size={9} color="#fff" />
-                  <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '800' }}>
-                    {item.episodesTotal ? `${item.episodesTotal} EPS` : 'DRAMA'}
-                  </Text>
-                </View>
-              </View>
-              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{item.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 10.5 }}>
-                {item.genre && item.genre !== 'Short Drama' ? item.genre : 'Short drama'}
-              </Text>
-            </PressableScale>
-          )} />
-      ) : (
-        <PressableScale onPress={() => navigation.navigate('Drama')}
-          style={[styles.dramaCta, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
-          <View style={[styles.dramaCtaIcon, { backgroundColor: colors.accentSoft }]}>
-            <Ionicons name="phone-portrait-outline" size={26} color={colors.accent} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontWeight: '800', fontSize: 15 }}>
-              Vertical short dramas
-            </Text>
-            <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 3, lineHeight: 17 }}>
-              Swipe through bite-size episodes. Tap to open the feed —
-              dramas load directly on your phone.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </PressableScale>
-      )}
-
       {/* Trending */}
       <SectionHeader title="Trending Now" onSeeAll={() => navigation.navigate('Catalog', { kind: 'trending' })} />
       {trending.isLoading ? <SkeletonRow /> : trending.data?.length ? (
@@ -332,8 +277,7 @@ export default function HomeScreen({ navigation }: any) {
           renderItem={({ item }) => <PosterCard item={item} width={cardW} onPress={() => openTitle(item)} />} />
       ) : <Text style={[styles.note, { color: colors.muted }]}>Trending is unavailable right now.</Text>}
 
-      {/* API sections (the server Short Drama row is the dedicated
-          rail above, opening the feed instead of Details) */}
+      {/* API sections (server drama row excluded: Drama is footer-tab only) */}
       {(home.data?.sections ?? [])
         .filter((s) => s.items?.length && !/short\s*drama/i.test(s.title ?? ''))
         .slice(0, 12).map((section, idx) => (
@@ -386,8 +330,8 @@ export default function HomeScreen({ navigation }: any) {
                 <Image source={{ uri: m.cover }} style={{ width: '100%', height: '100%' }} />
                 <RatingBadge rating={m.rating} style={{ position: 'absolute', top: 7, left: 7 }} />
               </View>
-              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{m.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 10.5 }}>{[m.genre, m.country].filter(Boolean).join('  •  ')}</Text>
+              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12, fontWeight: '700', marginTop: 6, lineHeight: 15, height: 15 }}>{m.title}</Text>
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{[cleanGenre(m.genre), m.country].filter(Boolean).join('  •  ')}</Text>
             </PressableScale>))}
         </ScrollView>
       </> : null}
@@ -401,8 +345,8 @@ export default function HomeScreen({ navigation }: any) {
             <PressableScale key={n.id} style={{ width: cardW }} onPress={() => navigation.navigate('NovelChapters', { novel: n })}>
               <Image source={{ uri: n.cover }}
                 style={{ width: cardW, height: cardW * 1.5, borderRadius: tokens.radiusPoster, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }} />
-              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', marginTop: 5, lineHeight: 14 }}>{n.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 10.5 }}>{n.totalChapters} chapters</Text>
+              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12, fontWeight: '700', marginTop: 6, lineHeight: 15, height: 15 }}>{n.title}</Text>
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{n.totalChapters} chapters</Text>
             </PressableScale>))}
         </ScrollView>
       </> : null}
@@ -428,15 +372,15 @@ export default function HomeScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: PAD, paddingTop: 46, paddingBottom: 8 },
   iconCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  heroBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
-  heroBtnText: { color: '#fff', fontWeight: '800', fontSize: 13 },
-  dots: { position: 'absolute', top: 18, right: tokens.screenPad, flexDirection: 'row', gap: 6, alignItems: 'center' },
+  heroBtn: { height: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 999 },
+  heroKicker: { fontWeight: '800', fontSize: 11, letterSpacing: 0.6, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  heroTitle: { color: '#fff', fontSize: 26, fontWeight: '900', lineHeight: 30, marginTop: 4, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } },
+  heroMeta: { color: '#fff', marginTop: 4, fontSize: 12.5, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } },
+  heroBtnText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  dots: { position: 'absolute', top: 16, right: PAD, flexDirection: 'row', gap: 6, alignItems: 'center' },
   note: { paddingHorizontal: tokens.screenPad },
-  liveCard: { width: 118, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
+  liveCard: { width: 112, height: 112, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   liveBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, marginBottom: 10 },
   matchCard: { marginHorizontal: PAD, marginBottom: 8, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   newsCard: { flexDirection: 'row', gap: 10, marginHorizontal: PAD, marginBottom: 8, padding: 10, borderRadius: tokens.radiusCard, borderWidth: 1 },
-  dramaBadge: { position: 'absolute', bottom: 7, left: 7, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
-  dramaCta: { flexDirection: 'row', alignItems: 'center', gap: 11, marginHorizontal: PAD, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
-  dramaCtaIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });
