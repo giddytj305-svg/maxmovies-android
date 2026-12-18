@@ -40,45 +40,35 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, sta
 const TAB_META: Record<string, { label: string; icon: string }> = {
   Home: { label: 'Home', icon: 'home' },
   SearchTab: { label: 'Search', icon: 'search' },
+  Drama: { label: 'Drama', icon: 'phone-portrait' },
   Downloads: { label: 'Downloads', icon: 'download' },
   MyListTab: { label: 'My List', icon: 'bookmark' },
 };
 
-/** Mockup bottom nav: Home | Search | raised blue Play | Downloads | My List.
- *  Centre Play opens Trending; Drama/Live/Sports live behind Home > More. */
+/** Existing footer buttons kept exactly (Home, Search, Drama, Downloads,
+ *  My List) — only restyled to the mockup dark-navy/blue look. No centre
+ *  Play button. Live/Sports/Music/Novels/News stay behind Home > More. */
 function MockupTabBar({ state, navigation }: any) {
   const { colors } = useTheme();
-  const renderTab = (route: any, index: number) => {
-    const meta = TAB_META[route.name];
-    const focused = state.index === index;
-    const color = focused ? colors.accent : colors.muted;
-    return (
-      <Pressable key={route.key} accessibilityRole="button" accessibilityLabel={meta.label}
-        accessibilityState={{ selected: focused }}
-        onPress={() => { if (!focused) navigation.navigate(route.name); }}
-        style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 7, paddingBottom: 6 }}>
-        <Ionicons name={(focused ? meta.icon : `${meta.icon}-outline`) as any} size={23} color={color} />
-        <Text style={{ color, fontSize: 10.5, fontWeight: '700', marginTop: 2.5 }}>{meta.label}</Text>
-      </Pressable>
-    );
-  };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 66,
-      backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.glassBorder,
-      paddingHorizontal: 6 }}>
-      {state.routes.slice(0, 2).map((r: any, i: number) => renderTab(r, i))}
-      <View style={{ flex: 1, alignItems: 'center' }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Play trending"
-          onPress={() => navigation.navigate('Catalog', { kind: 'trending' })}
-          style={{ width: 58, height: 58, borderRadius: 29, marginTop: -22, marginBottom: 7,
-            backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center',
-            borderWidth: 3, borderColor: colors.bg,
-            shadowColor: colors.accent, shadowOpacity: 0.65, shadowRadius: 14,
-            shadowOffset: { width: 0, height: 5 }, elevation: 10 }}>
-          <Ionicons name="play" size={27} color="#fff" style={{ marginLeft: 3 }} />
-        </Pressable>
-      </View>
-      {state.routes.slice(2).map((r: any, i: number) => renderTab(r, i + 2))}
+    <View style={{ flexDirection: 'row', height: 66, backgroundColor: colors.surface,
+      borderTopWidth: 1, borderTopColor: colors.glassBorder, paddingHorizontal: 4 }}>
+      {state.routes.map((route: any, index: number) => {
+        const meta = TAB_META[route.name];
+        const focused = state.index === index;
+        const color = focused ? colors.accent : colors.muted;
+        return (
+          <Pressable key={route.key} accessibilityRole="button" accessibilityLabel={meta.label}
+            accessibilityState={{ selected: focused }}
+            onPress={() => { if (!focused) navigation.navigate(route.name); }}
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 7, paddingBottom: 6 }}>
+            <Ionicons name={(focused ? meta.icon : `${meta.icon}-outline`) as any} size={23} color={color}
+              style={focused ? { textShadowColor: colors.accent, textShadowRadius: 9, textShadowOffset: { width: 0, height: 0 } } : undefined} />
+            <Text style={{ color, fontSize: 10.5, fontWeight: '700', marginTop: 2.5 }}>{meta.label}</Text>
+            <View style={{ width: focused ? 20 : 0, height: 3, borderRadius: 2, marginTop: 3, backgroundColor: colors.accent }} />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -88,6 +78,7 @@ function Tabs() {
     <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <MockupTabBar {...props} />}>
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="SearchTab" component={SearchScreen} options={{ title: 'Search' }} />
+      <Tab.Screen name="Drama" component={DramaScreen} />
       <Tab.Screen name="Downloads" component={DownloadsScreen} />
       <Tab.Screen name="MyListTab" component={MyListScreen} options={{ title: 'My List' }} />
     </Tab.Navigator>

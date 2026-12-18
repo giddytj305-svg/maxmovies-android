@@ -6,11 +6,22 @@ import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
-import { ErrorState, PosterCard, SectionHeader, Chip, RatingBadge, Skeleton, PressableScale } from '../components/ui';
+import {
+  ErrorState, PosterCard, Chip, Skeleton, PressableScale,
+  NotificationBellButton, ProfileAvatarButton,
+} from '../components/ui';
 import { store } from '../storage/store';
 import { startDownload } from '../storage/downloads';
 import { shareTitle } from '../shareTitle';
 import { QUALITY_OPTIONS, type ProgressEntry, type QualityPreference } from '../types';
+
+// Details page restyled to Max's mockup (2026-12-18): backdrop hero with
+// brand bar, back/share circles, title + rating/year/genre meta, HD /
+// runtime / age row, Watch Now + Trailer pills, Download / My List /
+// Share pills, synopsis with blue rule + More, genre | Quality | settings
+// row, Cast & Crew circles, More Like This cards. Season/episode parts
+// retained for series. Vector icons only, no emojis, his icon retained.
+// No dark cover over artwork (Max 2026-12-17): text shadow only.
 
 const AVATAR_COLORS = ['#2E7CF6', '#7C4DFF', '#E53935', '#00897B', '#FB8C00', '#3949AB'];
 function avatarColor(name: string) {
@@ -19,19 +30,34 @@ function avatarColor(name: string) {
   return AVATAR_COLORS[h % AVATAR_COLORS.length];
 }
 
+/** "114" / "114 min" -> "1h 54m"; already-formatted values pass through. */
+function formatDuration(raw?: string): string {
+  const v = (raw ?? '').trim();
+  if (!v || v === '0') return '';
+  const mins = Number(v.replace(/[^0-9.]/g, ''));
+  if (/^\d+(\.\d+)?\s*(min|m)?$/i.test(v) && mins > 0) {
+    const total = Math.round(mins);
+    return total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total}m`;
+  }
+  return v;
+}
+
 function DetailsSkeleton() {
   const { colors } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Skeleton width="100%" height={380} radius={0} />
+      <Skeleton width="100%" height={460} radius={0} />
       <View style={{ padding: tokens.screenPad, gap: 12 }}>
-        <Skeleton width="70%" height={28} radius={7} />
-        <Skeleton width="55%" height={14} radius={6} />
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
-          <Skeleton width="48%" height={52} radius={999} />
-          <Skeleton width="48%" height={52} radius={999} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Skeleton width="54%" height={54} radius={999} />
+          <Skeleton width="42%" height={54} radius={999} />
         </View>
-        <Skeleton width="100%" height={14} radius={6} style={{ marginTop: 10 }} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Skeleton width="31%" height={50} radius={999} />
+          <Skeleton width="31%" height={50} radius={999} />
+          <Skeleton width="31%" height={50} radius={999} />
+        </View>
+        <Skeleton width="100%" height={14} radius={6} style={{ marginTop: 8 }} />
         <Skeleton width="92%" height={14} radius={6} />
         <Skeleton width="60%" height={14} radius={6} />
       </View>
@@ -51,6 +77,8 @@ export default function DetailsScreen({ route, navigation }: any) {
   const [descExpanded, setDescExpanded] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [seasonOpen, setSeasonOpen] = useState(false);
+  const [castExpanded, setCastExpanded] = useState(false);
+  const [relatedExpanded, setRelatedExpanded] = useState(false);
 
   useEffect(() => {
     store.getMyList().then((l) => setInList(l.some((x) => x.id === id)));
@@ -66,9 +94,11 @@ export default function DetailsScreen({ route, navigation }: any) {
   const activeSeason = season ?? seasons.find((s) => s.season > 0)?.season ?? seasons[0]?.season ?? 0;
   const maxEpisode = seasons.find((s) => s.season === activeSeason)?.maxEpisode ?? 0;
   const firstSeason = seasons.find((s) => s.season > 0)?.season ?? seasons[0]?.season ?? 1;
-  const duration = d.duration && d.duration !== '0' ? d.duration : '';
-  const meta = [d.year, duration, d.contentRating, d.country, d.isSeries ? 'Series' : 'Movie']
-    .filter(Boolean).join('  •  ');
+  const duration = formatDuration(d.duration);
+  const genreLine = (d.genres?.length ? d.genres : [d.genre]).filter(Boolean)
+    .flatMap((g) => String(g).replace(/[\[\]"]/g, '').split(',').map((s) => s.trim()).filter(Boolean));
+  const ratingNum = parseFloat(d.rating);
+  const ratingLabel = Number.isFinite(ratingNum) && ratingNum > 0 ? `${ratingNum.toFixed(1)}/10` : '';
 
   const pickQuality = (q: QualityPreference) => { setQuality(q); store.setQuality(q).catch(() => {}); };
   const play = (s = 0, e = 0, resumeSec = 0) => navigation.navigate('Player', {
@@ -89,17 +119,35 @@ export default function DetailsScreen({ route, navigation }: any) {
         run: () => play(resume.season, resume.episode, resume.positionSec),
         dlSeason: resume.season, dlEpisode: resume.episode }
     : d.isSeries
-      ? { label: `Play S${firstSeason} E1`, run: () => play(firstSeason, 1), dlSeason: firstSeason, dlEpisode: 1 }
+      ? { label: `Watch S${firstSeason} E1`, run: () => play(firstSeason, 1), dlSeason: firstSeason, dlEpisode: 1 }
       : { label: 'Watch Now', run: () => play(0, 0), dlSeason: 0, dlEpisode: 0 };
 
-  const glassBtn = [styles.secondary, { borderColor: colors.glassBorder, backgroundColor: colors.glass }];
+  const shadow = {
+    textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 7,
+    textShadowOffset: { width: 0, height: 1 },
+  } as const;
+  const pill = [styles.actionPill, { backgroundColor: colors.glass, borderColor: colors.glassBorder }];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }}>
-      {/* Backdrop header */}
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} showsVerticalScrollIndicator={false}>
+      {/* Backdrop hero */}
       <View>
-        <Image source={{ uri: d.backdrop || d.cover }} style={{ width: '100%', height: 390, backgroundColor: colors.card }} resizeMode="cover" />
-        {/* No dark cover over artwork (Max 2026-12-17): text shadow only. */}
+        <Image source={{ uri: d.backdrop || d.cover }}
+          style={{ width: '100%', height: 470, backgroundColor: colors.card }} resizeMode="cover" />
+        {/* Brand bar over artwork: his icon + MAXMOVIES, search/bell/avatar */}
+        <View style={styles.brandBar}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+            <Image source={require('../../assets/icon.png')} style={{ width: 34, height: 34, borderRadius: 8 }} />
+            <Text style={[{ color: colors.accent, fontSize: 20, fontWeight: '900', letterSpacing: 0.3 }, shadow]}>
+              MAX<Text style={{ color: '#fff' }}>MOVIES</Text>
+            </Text>
+          </View>
+          <PressableScale onPress={() => navigation.navigate('Search')} accessibilityLabel="Search" hitSlop={8}>
+            <Ionicons name="search" size={25} color="#fff" />
+          </PressableScale>
+          <NotificationBellButton navigation={navigation} size={38} />
+          <ProfileAvatarButton navigation={navigation} size={38} />
+        </View>
         <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
           style={[styles.topBtn, { left: tokens.screenPad, backgroundColor: colors.badgeBg, borderColor: colors.glassBorder }]}>
           <Ionicons name="arrow-back" size={22} color="#fff" />
@@ -108,63 +156,120 @@ export default function DetailsScreen({ route, navigation }: any) {
           style={[styles.topBtn, { right: tokens.screenPad, backgroundColor: colors.badgeBg, borderColor: colors.glassBorder }]}>
           <Ionicons name="share-social-outline" size={21} color="#fff" />
         </PressableScale>
-        <View style={{ position: 'absolute', bottom: 16, left: tokens.screenPad, right: tokens.screenPad }}>
-          <Text style={{ color: '#fff', fontSize: 31, fontWeight: '900', lineHeight: 36, textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }} numberOfLines={3}>{d.title}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 9 }}>
-            <RatingBadge rating={d.rating} />
-            {meta ? <Text style={{ color: '#fff', fontSize: 13, flexShrink: 1, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.85)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } }}>{meta}</Text> : null}
+        {/* Title + meta, bottom-left like the mockup */}
+        <View style={{ position: 'absolute', bottom: 14, left: tokens.screenPad, right: tokens.screenPad }}>
+          <Text style={[{ color: '#fff', fontSize: 34, fontWeight: '900', lineHeight: 38 }, shadow]} numberOfLines={3}>{d.title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {ratingLabel ? <>
+              <Ionicons name="star" size={17} color={colors.gold} />
+              <Text style={[{ color: '#fff', fontSize: 14.5, fontWeight: '800' }, shadow]}>{ratingLabel}</Text>
+            </> : null}
+            {d.year ? <>
+              <Text style={[{ color: 'rgba(255,255,255,0.65)', fontSize: 14 }, shadow]}>|</Text>
+              <Ionicons name="calendar-outline" size={16} color="#fff" />
+              <Text style={[{ color: '#fff', fontSize: 14.5, fontWeight: '700' }, shadow]}>{d.year}</Text>
+            </> : null}
+            {genreLine[0] ? <>
+              <Text style={[{ color: 'rgba(255,255,255,0.65)', fontSize: 14 }, shadow]}>|</Text>
+              <Ionicons name="shield-checkmark-outline" size={16} color="#fff" />
+              <Text style={[{ color: '#fff', fontSize: 14.5, fontWeight: '700' }, shadow]}>{genreLine[0]}</Text>
+            </> : null}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 14, marginTop: 10 }}>
+            <View style={{ backgroundColor: colors.accent, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 3 }}>
+              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '900' }}>HD</Text>
+            </View>
+            {duration ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons name="time-outline" size={16} color="#fff" />
+              <Text style={[{ color: '#fff', fontSize: 14, fontWeight: '700' }, shadow]}>{duration}</Text>
+            </View> : null}
+            {(d.contentRating || d.country) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons name="shield-outline" size={15} color="#fff" />
+              <Text style={[{ color: '#fff', fontSize: 14, fontWeight: '700' }, shadow]}>{d.contentRating || d.country}</Text>
+            </View> : null}
+            <Text style={[{ color: '#fff', fontSize: 14, fontWeight: '700' }, shadow]}>{d.isSeries ? 'Series' : 'Movie'}</Text>
           </View>
         </View>
       </View>
 
       <View style={{ paddingHorizontal: tokens.screenPad, paddingTop: 16 }}>
-        {/* Play full-width (Netflix minimal) */}
-        <PressableScale onPress={primary.run} style={[styles.primary, { backgroundColor: colors.accent }]}>
-          <Ionicons name="play" size={20} color={colors.onAccent} />
-          <Text style={styles.primaryText}>{primary.label}</Text>
-        </PressableScale>
+        {/* Watch Now + Trailer */}
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <PressableScale onPress={primary.run}
+            style={[styles.watchBtn, { backgroundColor: colors.accent, shadowColor: colors.accent }]}>
+            <Ionicons name="play" size={21} color={colors.onAccent} />
+            <Text style={styles.watchText} numberOfLines={1}>{primary.label}</Text>
+          </PressableScale>
+          {d.trailerUrl ? (
+            <PressableScale onPress={() => navigation.navigate('Player', { title: `${d.title} — Trailer`, directUrl: d.trailerUrl })}
+              style={[styles.trailerBtn, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
+              <Ionicons name="play-circle-outline" size={21} color={colors.text} />
+              <Text style={{ color: colors.text, fontWeight: '800', fontSize: 15 }}>Trailer</Text>
+            </PressableScale>
+          ) : null}
+        </View>
         {resume && !d.isSeries ? (
           <PressableScale onPress={() => play(0, 0)} style={{ alignSelf: 'flex-start', marginTop: 11 }}>
             <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>Watch from the beginning</Text>
           </PressableScale>
         ) : null}
-        {/* Necessary actions only: icon row */}
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-          {[
-            { icon: inList ? 'checkmark' : 'add', label: 'My List', run: async () => setInList(await store.toggleMyList(d)) },
-            { icon: 'download-outline', label: downloading ? 'Starting…' : 'Download', run: () => download(primary.dlSeason, primary.dlEpisode) },
-            ...(d.trailerUrl ? [{ icon: 'videocam-outline', label: 'Trailer', run: () => navigation.navigate('Player', { title: `${d.title} — Trailer`, directUrl: d.trailerUrl }) }] : []),
-            { icon: 'share-social-outline', label: 'Share', run: () => shareTitle(d) },
-          ].map((a) => (
-            <PressableScale key={a.label} onPress={a.run} style={{ alignItems: 'center', minWidth: 68, paddingVertical: 4 }}>
-              <Ionicons name={a.icon as any} size={24} color={colors.text} />
-              <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>{a.label}</Text>
-            </PressableScale>
-          ))}
+
+        {/* Download / My List / Share pills */}
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+          <PressableScale onPress={() => download(primary.dlSeason, primary.dlEpisode)} style={pill}>
+            <Ionicons name="download-outline" size={20} color={colors.text} />
+            <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }} numberOfLines={1}>
+              {downloading ? 'Starting…' : 'Download'}
+            </Text>
+          </PressableScale>
+          <PressableScale onPress={async () => setInList(await store.toggleMyList(d))} style={pill}>
+            <Ionicons name={inList ? 'checkmark' : 'add'} size={21} color={inList ? colors.accent : colors.text} />
+            <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }} numberOfLines={1}>My List</Text>
+          </PressableScale>
+          <PressableScale onPress={() => shareTitle(d)} style={pill}>
+            <Ionicons name="share-social-outline" size={19} color={colors.text} />
+            <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }} numberOfLines={1}>Share</Text>
+          </PressableScale>
         </View>
 
-        {d.description ? <>
+        {/* Synopsis with blue rule + More */}
+        {d.description ? <View style={{ marginTop: 22, borderLeftWidth: 3, borderLeftColor: colors.accent, paddingLeft: 14 }}>
           <Text numberOfLines={descExpanded ? undefined : 4}
-            style={{ color: colors.text, marginTop: 18, lineHeight: 21, fontSize: 14.5 }}>{d.description}</Text>
+            style={{ color: colors.text, lineHeight: 23, fontSize: 15 }}>{d.description}</Text>
           {d.description.length > 220 ? (
-            <PressableScale onPress={() => setDescExpanded(!descExpanded)} style={{ alignSelf: 'flex-start', marginTop: 5 }}>
-              <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>{descExpanded ? 'Show less' : 'Read more'}</Text>
+            <PressableScale onPress={() => setDescExpanded(!descExpanded)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 8 }}>
+              <Text style={{ color: colors.muted, fontWeight: '700', fontSize: 13.5 }}>{descExpanded ? 'Less' : 'More'}</Text>
+              <Ionicons name={descExpanded ? 'chevron-up' : 'chevron-down'} size={15} color={colors.muted} />
             </PressableScale>
           ) : null}
-        </> : null}
+        </View> : null}
 
-        {d.genres?.length ? (
-          <Text style={{ color: colors.muted, fontSize: 13, marginTop: 14 }}>{d.genres.join('  •  ')}</Text>
-        ) : null}
-
-        <PressableScale onPress={() => setQualityOpen(!qualityOpen)} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 18, alignSelf: 'flex-start' }}>
-          <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: '600' }}>
-            Quality: {QUALITY_OPTIONS.find((o) => o.value === quality)?.label ?? 'Auto'}
-          </Text>
-          <Ionicons name={qualityOpen ? 'chevron-up' : 'chevron-forward'} size={15} color={colors.muted} />
-        </PressableScale>
+        {/* Genre | Quality | settings row */}
+        <View style={[styles.metaRow, { borderTopColor: colors.border, borderBottomColor: colors.border }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+            <Ionicons name="shield-checkmark-outline" size={19} color={colors.muted} />
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>
+              {genreLine.join(' • ') || (d.isSeries ? 'Series' : 'Movie')}
+            </Text>
+          </View>
+          <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
+          <PressableScale onPress={() => setQualityOpen(!qualityOpen)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 }}>
+            <Ionicons name="star" size={16} color={colors.gold} />
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>
+              Quality: {QUALITY_OPTIONS.find((o) => o.value === quality)?.label ?? 'Auto'}
+            </Text>
+            <Ionicons name={qualityOpen ? 'chevron-up' : 'chevron-down'} size={15} color={colors.muted} />
+          </PressableScale>
+          <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
+          <PressableScale onPress={() => navigation.navigate('Settings')} accessibilityLabel="Settings"
+            style={{ paddingLeft: 14 }}>
+            <Ionicons name="settings-outline" size={21} color={colors.muted} />
+          </PressableScale>
+        </View>
         {qualityOpen ? (
-          <View style={{ marginTop: 10 }}>
+          <View style={{ marginTop: 12 }}>
             <View style={{ flexDirection: 'row', gap: 9, flexWrap: 'wrap' }}>
               {QUALITY_OPTIONS.map((o) => (
                 <Chip key={String(o.value)} label={o.label} active={quality === o.value} onPress={() => pickQuality(o.value)} />
@@ -176,13 +281,16 @@ export default function DetailsScreen({ route, navigation }: any) {
           </View>
         ) : null}
 
+        {/* Seasons & episodes (retained for series) */}
         {d.isSeries ? <>
-          <Text style={[styles.heading, { color: colors.text }]}>Episodes</Text>
-          <PressableScale onPress={() => setSeasonOpen(!seasonOpen)}
-            style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }}>
-            <Text style={{ color: colors.text, fontWeight: '700' }}>{activeSeason === 0 ? 'Specials' : `Season ${activeSeason}`}</Text>
-            <Ionicons name={seasonOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
-          </PressableScale>
+          <View style={styles.sectionHead}>
+            <Text style={[styles.heading, { color: colors.text }]}>Episodes</Text>
+            <PressableScale onPress={() => setSeasonOpen(!seasonOpen)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }}>
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13.5 }}>{activeSeason === 0 ? 'Specials' : `Season ${activeSeason}`}</Text>
+              <Ionicons name={seasonOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
+            </PressableScale>
+          </View>
           {seasonOpen ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 10 }}>
               {seasons.map((s) => (
@@ -219,42 +327,94 @@ export default function DetailsScreen({ route, navigation }: any) {
           </View>
         </> : null}
 
+        {/* Cast & Crew circles */}
         {d.cast?.length ? <>
-          <Text style={[styles.heading, { color: colors.text }]}>Cast & Crew</Text>
-          <FlatList horizontal data={d.cast.slice(0, 30)} keyExtractor={(c, i) => `${c.staffId}-${i}`}
-            showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}
+          <View style={styles.sectionHead}>
+            <Text style={[styles.heading, { color: colors.text }]}>Cast & Crew</Text>
+            {d.cast.length > 8 ? (
+              <PressableScale onPress={() => setCastExpanded(!castExpanded)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13.5 }}>{castExpanded ? 'Show Less' : 'See All'}</Text>
+                <Ionicons name={castExpanded ? 'chevron-up' : 'arrow-forward'} size={15} color={colors.accent} />
+              </PressableScale>
+            ) : null}
+          </View>
+          <FlatList horizontal data={castExpanded ? d.cast.slice(0, 30) : d.cast.slice(0, 12)}
+            keyExtractor={(c, i) => `${c.staffId}-${i}`}
+            showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 18, paddingTop: 4 }}
             renderItem={({ item }) => (
-              <PressableScale style={{ width: 78, alignItems: 'center' }}
+              <PressableScale style={{ width: 82, alignItems: 'center' }}
                 onPress={() => navigation.navigate('CastProfile', { member: item, fromTitleId: d.id, fromTitle: d.title })}>
                 {item.avatar
                   ? <Image source={{ uri: item.avatar }}
-                      style={{ width: 66, height: 66, borderRadius: 33, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }} />
-                  : <View style={{ width: 66, height: 66, borderRadius: 33, backgroundColor: avatarColor(item.name || '?'),
-                      alignItems: 'center', justifyContent: 'center' }}>
-                      <Text style={{ color: '#fff', fontSize: 26, fontWeight: '900' }}>{(item.name || '?').trim().charAt(0).toUpperCase()}</Text>
+                      style={{ width: 74, height: 74, borderRadius: 37, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.accent }} />
+                  : <View style={{ width: 74, height: 74, borderRadius: 37, backgroundColor: avatarColor(item.name || '?'),
+                      alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.accent }}>
+                      <Text style={{ color: '#fff', fontSize: 28, fontWeight: '900' }}>{(item.name || '?').trim().charAt(0).toUpperCase()}</Text>
                     </View>}
-                <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11, fontWeight: '700', textAlign: 'center', marginTop: 6, lineHeight: 14 }}>{item.name}</Text>
-                {item.character ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10, marginTop: 1 }}>{item.character}</Text> : null}
+                <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11.5, fontWeight: '700', textAlign: 'center', marginTop: 7, lineHeight: 14 }}>{item.name}</Text>
+                {item.character ? <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, marginTop: 1 }}>{item.character}</Text> : null}
               </PressableScale>)} />
         </> : null}
       </View>
 
+      {/* More Like This */}
       {d.related?.length ? <>
-        <SectionHeader title="More Like This" />
-        <FlatList horizontal data={d.related} keyExtractor={(i) => i.id} showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap, paddingBottom: 26 }}
-          renderItem={({ item }) => <PosterCard item={item}
-            onPress={() => navigation.push('Details', { id: item.id, title: item.title })} />} />
+        <View style={[styles.sectionHead, { paddingHorizontal: tokens.screenPad }]}>
+          <Text style={[styles.heading, { color: colors.text }]}>More Like This</Text>
+          {d.related.length > 6 ? (
+            <PressableScale onPress={() => setRelatedExpanded(!relatedExpanded)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+              <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13.5 }}>{relatedExpanded ? 'Show Less' : 'See All'}</Text>
+              <Ionicons name={relatedExpanded ? 'chevron-up' : 'arrow-forward'} size={15} color={colors.accent} />
+            </PressableScale>
+          ) : null}
+        </View>
+        {relatedExpanded ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.railGap, paddingHorizontal: tokens.screenPad, paddingBottom: 26 }}>
+            {d.related.map((item) => (
+              <PosterCard key={item.id} item={item} width={104}
+                onPress={() => navigation.push('Details', { id: item.id, title: item.title })} />
+            ))}
+          </View>
+        ) : (
+          <FlatList horizontal data={d.related} keyExtractor={(i) => i.id} showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: tokens.railGap, paddingBottom: 26 }}
+            renderItem={({ item }) => <PosterCard item={item} width={104}
+              onPress={() => navigation.push('Details', { id: item.id, title: item.title })} />} />
+        )}
       </> : <View style={{ height: 26 }} />}
     </ScrollView>
   );
 }
 const styles = StyleSheet.create({
-  topBtn: { position: 'absolute', top: 48, width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  primary: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 15, borderRadius: 999 },
-  primaryText: { color: '#fff', fontWeight: '900', fontSize: 15.5 },
-  downloadBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 15, borderRadius: 999, borderWidth: 1 },
-  secondary: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 17, paddingVertical: 11, borderRadius: 999, borderWidth: 1 },
-  heading: { fontSize: 19, fontWeight: '900', marginTop: 26, marginBottom: 12 },
+  brandBar: {
+    position: 'absolute', top: 44, left: tokens.screenPad, right: tokens.screenPad,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
+  topBtn: { position: 'absolute', top: 96, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  watchBtn: {
+    flex: 1.35, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    height: 54, borderRadius: 999, paddingHorizontal: 14,
+    shadowOpacity: 0.55, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 8,
+  },
+  watchText: { color: '#fff', fontWeight: '900', fontSize: 16 },
+  trailerBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    height: 54, borderRadius: 999, borderWidth: 1, paddingHorizontal: 12,
+  },
+  actionPill: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
+    height: 50, borderRadius: 999, borderWidth: 1, paddingHorizontal: 8,
+  },
+  metaRow: {
+    flexDirection: 'row', alignItems: 'center', marginTop: 20, paddingVertical: 14,
+    borderTopWidth: 1, borderBottomWidth: 1,
+  },
+  sectionHead: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginTop: 26, marginBottom: 12,
+  },
+  heading: { fontSize: 19, fontWeight: '900' },
   episode: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 13, borderRadius: tokens.radiusCard, borderWidth: 1, marginBottom: 10 },
 });
