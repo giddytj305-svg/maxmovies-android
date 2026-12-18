@@ -94,6 +94,17 @@ function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
   );
 }
 
+/** Every Home section sits in one consistent framed container. */
+function SectionFrame({ children }: { children: React.ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ marginHorizontal: PAD, marginTop: 12, paddingTop: 2, paddingBottom: 14,
+      borderRadius: 18, borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.surface }}>
+      {children}
+    </View>
+  );
+}
+
 function HomeSkeleton() {
   const { colors } = useTheme();
   return (
@@ -248,6 +259,7 @@ export default function HomeScreen({ navigation }: any) {
       {renderHero()}
 
       {/* Category shortcuts */}
+      <SectionFrame>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP, paddingTop: 12 }}>
         {SHORTCUTS.map((s, i) => (
@@ -255,9 +267,10 @@ export default function HomeScreen({ navigation }: any) {
             onPress={() => navigation.navigate(s.route as any, (s as any).params)} />
         ))}
       </ScrollView>
+      </SectionFrame>
 
       {/* Continue Watching */}
-      {continueWatching.length ? <>
+      {continueWatching.length ? <SectionFrame>
         <SectionHeader title="Continue Watching" onSeeAll={() => navigation.navigate('History')} />
         <FlatList horizontal data={continueWatching} keyExtractor={(i) => `${i.id}-${i.season}-${i.episode}`}
           showsHorizontalScrollIndicator={false}
@@ -266,9 +279,10 @@ export default function HomeScreen({ navigation }: any) {
             <ContinueWatchingCard item={item} width={148}
               onPress={() => navigation.navigate('Details', { id: item.id, title: item.title })} />
           )} />
-      </> : null}
+      </SectionFrame> : null}
 
       {/* Trending */}
+      <SectionFrame>
       <SectionHeader title="Trending Now" onSeeAll={() => navigation.navigate('Catalog', { kind: 'trending' })} />
       {trending.isLoading ? <SkeletonRow /> : trending.data?.length ? (
         <FlatList horizontal data={trending.data} keyExtractor={(i) => i.id} showsHorizontalScrollIndicator={false}
@@ -276,6 +290,7 @@ export default function HomeScreen({ navigation }: any) {
           initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
           renderItem={({ item }) => <PosterCard item={item} width={cardW} onPress={() => openTitle(item)} />} />
       ) : <Text style={[styles.note, { color: colors.muted }]}>Trending is unavailable right now.</Text>}
+      </SectionFrame>
 
       {/* API sections (server drama row excluded: Drama is footer-tab only) */}
       {(home.data?.sections ?? [])
@@ -288,7 +303,7 @@ export default function HomeScreen({ navigation }: any) {
       ))}
 
       {/* Live TV */}
-      {live.data?.channels.length ? <>
+      {live.data?.channels.length ? <SectionFrame>
         <SectionHeader title="Live TV" onSeeAll={() => navigation.navigate('LiveTV')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
@@ -303,10 +318,10 @@ export default function HomeScreen({ navigation }: any) {
               <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>{c.category ?? 'Live'}</Text>
             </PressableScale>))}
         </ScrollView>
-      </> : null}
+      </SectionFrame> : null}
 
       {/* Sports */}
-      {sports.data?.matches?.length ? <>
+      {sports.data?.matches?.length ? <SectionFrame>
         <SectionHeader title="Live Sports" onSeeAll={() => navigation.navigate('Sports')} />
         {sports.data.matches.slice(0, 4).map((m) => (
           <PressableScale key={m.id} onPress={() => navigation.navigate('Sports')}
@@ -315,10 +330,10 @@ export default function HomeScreen({ navigation }: any) {
             <Text style={{ color: colors.text, fontWeight: '700', marginTop: 4 }}>{m.team1?.name} vs {m.team2?.name}</Text>
             <Text style={{ color: colors.muted, fontSize: 12 }}>{new Date(m.startTime).toLocaleString()}</Text>
           </PressableScale>))}
-      </> : null}
+      </SectionFrame> : null}
 
       {/* Music */}
-      {music.data?.length ? <>
+      {music.data?.length ? <SectionFrame>
         <SectionHeader title="Music Discovery" onSeeAll={() => navigation.navigate('Music')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
@@ -334,10 +349,10 @@ export default function HomeScreen({ navigation }: any) {
               <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{[cleanGenre(m.genre), m.country].filter(Boolean).join('  •  ')}</Text>
             </PressableScale>))}
         </ScrollView>
-      </> : null}
+      </SectionFrame> : null}
 
       {/* Novels */}
-      {novels.data?.length ? <>
+      {novels.data?.length ? <SectionFrame>
         <SectionHeader title="Popular Novels" onSeeAll={() => navigation.navigate('Novels')} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}>
@@ -349,10 +364,10 @@ export default function HomeScreen({ navigation }: any) {
               <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{n.totalChapters} chapters</Text>
             </PressableScale>))}
         </ScrollView>
-      </> : null}
+      </SectionFrame> : null}
 
       {/* News */}
-      {news.data?.length ? <>
+      {news.data?.length ? <SectionFrame>
         <SectionHeader title="Latest News" onSeeAll={() => navigation.navigate('News')} />
         {news.data.slice(0, 4).map((n) => (
           <PressableScale key={n.id} onPress={() => navigation.navigate('NewsArticle', { item: n })}
@@ -363,7 +378,7 @@ export default function HomeScreen({ navigation }: any) {
               <Text style={{ color: colors.muted, fontSize: 11, marginTop: 4 }}>{[n.age, n.reads ? `${n.reads} reads` : ''].filter(Boolean).join('  •  ')}</Text>
             </View>
           </PressableScale>))}
-      </> : null}
+      </SectionFrame> : null}
 
       <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 18, fontSize: 11 }}>MaxMovies — Developed by Max</Text>
     </ScrollView>
