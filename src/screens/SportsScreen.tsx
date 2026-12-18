@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, Image, FlatList, RefreshControl,
-  ActivityIndicator, Dimensions, StyleSheet,
+  ActivityIndicator, Dimensions, StyleSheet, Share,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
@@ -16,7 +16,6 @@ import {
 } from '../components/ui';
 import { tokens } from '../theme';
 import { CachedImage } from '../components/CachedImage';
-import { BrandHeader } from '../components/ui';
 import type {
   SportsClip, SportsFeedEvent, SportsMatch, SportsMatchGroup, Team,
 } from '../types';
@@ -692,11 +691,6 @@ export function SportsMatchScreen({ route, navigation }: any) {
   const headerTitle = event?.category || match?.league || 'Match';
   const kickoffMs = event ? event.startMs : match?.startTime ?? 0;
   const countdown = countdownLabel(kickoffMs, now);
-  const statusLine = live ? '● LIVE NOW'
-    : ended ? 'FULL TIME'
-      : kickoffMs ? [fmtKickoff(kickoffMs), countdown].filter(Boolean).join(' • ')
-        : event ? [event.date, event.time].filter(Boolean).join(' • ') || 'UPCOMING'
-          : 'UPCOMING';
 
   const retry = () => {
     detailQ.refetch();
@@ -735,82 +729,188 @@ export function SportsMatchScreen({ route, navigation }: any) {
           tintColor={colors.accent}
         />
       )}>
-      <BrandHeader navigation={navigation} />
+      {/* Mockup layout (Max, 2026-12-18): brand top bar, stadium backdrop
+          player with LIVE badge, score card, Match Overview. */}
       <View style={{
         flexDirection: 'row', alignItems: 'center', gap: 12,
-        paddingHorizontal: tokens.screenPad, paddingTop: 14, paddingBottom: 14,
+        paddingHorizontal: tokens.screenPad, paddingTop: 46, paddingBottom: 12,
       }}>
         <Pressable
           hitSlop={10} accessibilityLabel="Go back" onPress={() => navigation.goBack()}
           style={{
-            width: 40, height: 40, borderRadius: 20, backgroundColor: colors.card,
+            width: 42, height: 42, borderRadius: 21, backgroundColor: colors.card,
             alignItems: 'center', justifyContent: 'center',
-            borderWidth: 1, borderColor: colors.border,
+            borderWidth: 1, borderColor: colors.glassBorder,
           }}>
           <Ionicons name="arrow-back" size={20} color={colors.text} />
         </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={2} style={{ color: colors.text, fontSize: 19, fontWeight: '900', lineHeight: 23 }}>
-            {headerTitle}
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Image source={require('../../assets/icon.png')} accessibilityLabel="MaxMovies"
+            style={{ width: 30, height: 30, borderRadius: 8 }} />
+          <Text style={{ color: colors.accent, fontSize: 19, fontWeight: '900', letterSpacing: 0.3 }}>
+            MAX<Text style={{ color: colors.text }}>MOVIES</Text>
           </Text>
-          <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12, marginTop: 2, lineHeight: 16 }}>{title}</Text>
         </View>
-        {live ? <LivePill /> : null}
+        <Pressable
+          hitSlop={10} accessibilityLabel="Share match"
+          onPress={() => Share.share({ message: `${title} — watch on MaxMovies` }).catch(() => {})}
+          style={{
+            width: 42, height: 42, borderRadius: 21, backgroundColor: colors.card,
+            alignItems: 'center', justifyContent: 'center',
+            borderWidth: 1, borderColor: colors.glassBorder,
+          }}>
+          <Ionicons name="share-social-outline" size={19} color={colors.text} />
+        </Pressable>
       </View>
 
-      {backdrop ? (
-        <View style={{ marginHorizontal: tokens.screenPad, marginBottom: 14, borderRadius: 22, overflow: 'hidden',
-          borderWidth: 1, borderColor: colors.glassBorder }}>
-          <CachedImage uri={backdrop} widthPx={900} priority="high" style={{ width: '100%', height: 168 }} />
-          <View style={{ position: 'absolute', left: 14, bottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            {live ? <LivePill /> : null}
-            <View style={{ backgroundColor: 'rgba(2,8,23,0.72)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
-              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{headerTitle}</Text>
+      {/* Stadium backdrop player */}
+      <View style={{ height: 248, backgroundColor: '#06142E', overflow: 'hidden' }}>
+        {backdrop ? (
+          <CachedImage uri={backdrop} widthPx={1000} priority="high"
+            style={{ width: '100%', height: '100%' }} />
+        ) : (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="football-outline" size={120} color="rgba(70,140,255,0.25)" />
+          </View>
+        )}
+        {live ? (
+          <View style={{ position: 'absolute', top: 14, right: 14 }}>
+            <LivePill />
+          </View>
+        ) : null}
+        <Pressable
+          accessibilityLabel={live ? 'Watch live' : 'Watch match'}
+          disabled={ended || resolving || !sources.length}
+          onPress={watch}
+          style={{
+            position: 'absolute', alignSelf: 'center', top: 74,
+            width: 84, height: 84, borderRadius: 42,
+            backgroundColor: 'rgba(2,8,23,0.55)',
+            borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.75)',
+            alignItems: 'center', justifyContent: 'center',
+            opacity: ended || (!resolving && !sources.length) ? 0.45 : 1,
+          }}>
+          {resolving ? (
+            <ActivityIndicator color="#fff" size="large" />
+          ) : (
+            <Ionicons name={ended ? 'flag-outline' : 'play'} size={38} color="#fff"
+              style={{ marginLeft: ended ? 0 : 5 }} />
+          )}
+        </Pressable>
+        <View style={{
+          position: 'absolute', left: 14, right: 14, bottom: 12,
+          flexDirection: 'row', alignItems: 'center', gap: 10,
+        }}>
+          <Text style={{ color: '#fff', fontSize: 12.5, fontWeight: '800',
+            textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 4 }}>
+            {live && kickoffMs ? fmtDuration(Math.max(0, (now - kickoffMs) / 1000)) : '00:00'}
+          </Text>
+          <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.35)' }}>
+            <View style={{
+              width: live ? '38%' : '2%', height: 4, borderRadius: 2, backgroundColor: colors.accent,
+            }} />
+          </View>
+          <View style={{
+            width: 13, height: 13, borderRadius: 7, backgroundColor: colors.accent,
+            marginLeft: -16, borderWidth: 2, borderColor: '#fff',
+          }} />
+          <Text style={{ color: '#fff', fontSize: 12.5, fontWeight: '800',
+            textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 4 }}>
+            {live ? 'LIVE' : kickoffMs ? fmtTime(kickoffMs) : '00:00'}
+          </Text>
+          <Pressable hitSlop={10} accessibilityLabel="Watch fullscreen"
+            disabled={ended || resolving || !sources.length} onPress={watch}>
+            <Ionicons name="expand" size={20} color="#fff" />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Score card */}
+      <View style={{
+        marginHorizontal: 6, marginTop: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 18,
+        borderRadius: 24, backgroundColor: colors.card, borderWidth: 1,
+        borderColor: colors.glassBorder,
+        shadowColor: colors.accent, shadowOpacity: 0.35, shadowRadius: 16,
+        shadowOffset: { width: 0, height: 4 }, elevation: 8,
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <Ionicons name="trophy-outline" size={18} color={colors.text} />
+          <Text numberOfLines={2} style={{
+            color: colors.text, fontSize: 16.5, fontWeight: '800', textAlign: 'center', flexShrink: 1,
+          }}>{headerTitle}</Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: 18 }}>
+          <View style={{ flex: 1, alignItems: 'center' }}>
+            <TeamAvatar name={sides[0].name} avatar={sides[0].avatar} size={86} />
+            <Text numberOfLines={3} style={{
+              color: colors.text, fontSize: 15.5, fontWeight: '800',
+              textAlign: 'center', marginTop: 10, lineHeight: 20, minHeight: 40,
+            }}>{sides[0].name}</Text>
+          </View>
+          <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: colors.border, marginHorizontal: 6 }} />
+          <View style={{ alignItems: 'center', minWidth: 104, paddingTop: 2 }}>
+            <View style={{
+              backgroundColor: live ? colors.accent : colors.accentSoft,
+              paddingHorizontal: 12, paddingVertical: 3, borderRadius: 7,
+            }}>
+              <Text style={{
+                color: live ? '#fff' : colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 0.8,
+              }}>{live ? 'LIVE' : ended ? 'FULL TIME' : 'UPCOMING'}</Text>
+            </View>
+            <Text style={{ color: colors.text, fontSize: 42, fontWeight: '900', marginTop: 6 }}>
+              {event ? 'vs'
+                : live || ended ? `${sides[0].score} : ${sides[1].score}`
+                  : fmtTime(kickoffMs)}
+            </Text>
+            <View style={{
+              flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8,
+              borderWidth: 1, borderColor: colors.accent, borderRadius: 9,
+              paddingHorizontal: 10, paddingVertical: 4,
+            }}>
+              <Ionicons name="time-outline" size={14} color={colors.accent} />
+              <Text style={{ color: colors.accent, fontSize: 13, fontWeight: '900' }}>
+                {live && kickoffMs
+                  ? fmtDuration(Math.max(0, (now - kickoffMs) / 1000))
+                  : kickoffMs ? fmtTime(kickoffMs) : 'TBA'}
+              </Text>
             </View>
           </View>
+          <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: colors.border, marginHorizontal: 6 }} />
+          <View style={{ flex: 1, alignItems: 'center' }}>
+            <TeamAvatar name={sides[1].name} avatar={sides[1].avatar} size={86} />
+            <Text numberOfLines={3} style={{
+              color: colors.text, fontSize: 15.5, fontWeight: '800',
+              textAlign: 'center', marginTop: 10, lineHeight: 20, minHeight: 40,
+            }}>{sides[1].name}</Text>
+          </View>
         </View>
-      ) : null}
-      <View style={{
-        marginHorizontal: tokens.screenPad, padding: 20, borderRadius: 22,
-        backgroundColor: colors.glass, borderWidth: 1,
-        borderColor: live ? colors.live : colors.glassBorder,
-      }}>
-        <Text style={{
-          color: live ? colors.live : colors.muted, fontSize: 11.5, fontWeight: '900',
-          letterSpacing: 0.8, textAlign: 'center',
-        }}>{statusLine.toUpperCase()}</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16, gap: 8 }}>
-          {sides.map((side, i) => (
-            <React.Fragment key={i}>
-              {i === 1 ? (
-                <View style={{ alignItems: 'center', minWidth: 92 }}>
-                  <Text style={{ color: colors.text, fontSize: 32, fontWeight: '900' }}>
-                    {event ? 'vs'
-                      : live || ended ? `${sides[0].score} : ${sides[1].score}`
-                        : fmtTime(kickoffMs)}
-                  </Text>
-                  {match?.round ? (
-                    <Text style={{ color: colors.muted, fontSize: 11.5, marginTop: 4 }}>{match.round}</Text>
-                  ) : null}
-                </View>
-              ) : null}
-              <View style={{ flex: 1, alignItems: 'center' }}>
-                <TeamAvatar name={side.name} avatar={side.avatar} size={74} />
-                <Text numberOfLines={3} style={{
-                  color: colors.text, fontSize: 15, fontWeight: '800',
-                  textAlign: 'center', marginTop: 10, lineHeight: 19, minHeight: 38,
-                }}>{side.name}</Text>
-                {side.abbr ? <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '900', letterSpacing: 0.8 }}>{side.abbr}</Text> : null}
-              </View>
-            </React.Fragment>
-          ))}
-        </View>
-        {match ? (
-          <Text style={{ color: colors.muted, fontSize: 12.5, textAlign: 'center', marginTop: 14 }}>
-            {[match.league, match.season, ended && match.result ? match.result : '']
-              .filter(Boolean).join('  •  ')}
-          </Text>
+        {(match?.round || match?.season || event?.category) ? (
+          <View style={{
+            flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 14,
+          }}>
+            <Ionicons name="people-outline" size={16} color={colors.muted} />
+            <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 13, fontWeight: '700', textAlign: 'center' }}>
+              {[match?.round, match?.season].filter(Boolean).join('  •  ') || event?.category}
+            </Text>
+          </View>
         ) : null}
+      </View>
+
+      {/* Match Overview */}
+      <View style={{ paddingHorizontal: tokens.screenPad, marginTop: 22 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+          <View style={{ width: 4, height: 22, borderRadius: 2, backgroundColor: colors.accent }} />
+          <Text style={{ color: colors.text, fontSize: 19, fontWeight: '900' }}>Match Overview</Text>
+        </View>
+        <Text style={{ color: colors.muted, fontSize: 14.5, lineHeight: 22, marginTop: 10 }}>
+          {sides[1].name
+            ? `${sides[0].name} take on ${sides[1].name} in the ${headerTitle}${match?.round ? ` ${match.round}` : ''}.`
+            : `${sides[0].name} — ${headerTitle}.`}
+          {live
+            ? ` Live now${event ? '' : `, score ${sides[0].score} : ${sides[1].score}`}.`
+            : ended ? ' This match has ended.'
+              : kickoffMs ? ` Kickoff ${fmtKickoff(kickoffMs)}${countdown ? ` (${countdown})` : ''}.` : ''}
+        </Text>
       </View>
 
       <View style={{ paddingHorizontal: tokens.screenPad, marginTop: 18 }}>
@@ -836,27 +936,22 @@ export function SportsMatchScreen({ route, navigation }: any) {
             borderWidth: 1, borderColor: colors.glassBorder,
           }}>
             <ActivityIndicator color={colors.accent} />
-            <Text style={{ color: colors.muted, fontWeight: '800', fontSize: 14 }}>Loading…</Text>
+            <Text style={{ color: colors.muted, fontWeight: '800', fontSize: 14 }}>Loading stream…</Text>
           </View>
         ) : sources.length ? (
-          <>
-            <PressableScale
-              accessibilityLabel={live ? 'Watch live' : 'Watch'}
-              onPress={watch}
-              style={{
-                flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
-                backgroundColor: live ? colors.live : colors.accent,
-                borderRadius: 999, paddingVertical: 15,
-              }}>
-              <Ionicons name="play" size={19} color="#fff" />
-              <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15.5 }}>
-                {live ? 'Watch Live' : 'Watch'}
-              </Text>
-            </PressableScale>
-            <Text style={{ color: colors.muted, fontSize: 12.5, textAlign: 'center', marginTop: 10 }}>
-              {live ? 'Tap to watch live.' : 'The stream is ready — tap to watch.'}
+          <PressableScale
+            accessibilityLabel={live ? 'Watch live' : 'Watch'}
+            onPress={watch}
+            style={{
+              flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+              backgroundColor: live ? colors.live : colors.accent,
+              borderRadius: 999, paddingVertical: 15,
+            }}>
+            <Ionicons name="play" size={19} color="#fff" />
+            <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15.5 }}>
+              {live ? 'Watch Live' : 'Watch'}
             </Text>
-          </>
+          </PressableScale>
         ) : (
           <View style={{
             alignItems: 'center', padding: 20, borderRadius: tokens.radiusCard,

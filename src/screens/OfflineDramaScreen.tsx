@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
+import { useImmersive } from '../immersive';
 
 export interface OfflineDramaEpisode {
   key: string; title: string; season: number; episode: number;
@@ -25,6 +26,7 @@ export default function OfflineDramaScreen({ route, navigation }: any) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
+  useImmersive(isFocused);
   const [active, setActive] = useState(Math.min(startIndex || 0, Math.max(0, episodes.length - 1)));
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0);

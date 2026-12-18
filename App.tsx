@@ -43,16 +43,17 @@ const TAB_META: Record<string, { label: string; icon: string }> = {
   LiveTab: { label: 'Live TV', icon: 'tv' },
   Drama: { label: 'Drama', icon: 'phone-portrait' },
   SportsTab: { label: 'Sports', icon: 'football' },
+  MusicTab: { label: 'Music', icon: 'musical-notes' },
   Downloads: { label: 'Downloads', icon: 'download' },
 };
 
-/** Footer (v1.2.0, Max): Home, Live TV, Drama, Sports, Downloads.
+/** Footer (v1.2.2, Max): Home, Live TV, Drama, Sports, Music, Downloads.
  *  Search lives at the top, My List in the account section — both
- *  removed from the footer. Mockup dark-navy/blue styling kept. */
+ *  removed from the footer. Compact icons/labels for six buttons. */
 function MockupTabBar({ state, navigation }: any) {
   const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', height: 66, backgroundColor: colors.surface,
+    <View style={{ flexDirection: 'row', height: 62, backgroundColor: colors.surface,
       borderTopWidth: 1, borderTopColor: colors.glassBorder, paddingHorizontal: 4 }}>
       {state.routes.map((route: any, index: number) => {
         const meta = TAB_META[route.name];
@@ -63,9 +64,9 @@ function MockupTabBar({ state, navigation }: any) {
             accessibilityState={{ selected: focused }}
             onPress={() => { if (!focused) navigation.navigate(route.name); }}
             style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 7, paddingBottom: 6 }}>
-            <Ionicons name={(focused ? meta.icon : `${meta.icon}-outline`) as any} size={23} color={color}
+            <Ionicons name={(focused ? meta.icon : `${meta.icon}-outline`) as any} size={21} color={color}
               style={focused ? { textShadowColor: colors.accent, textShadowRadius: 9, textShadowOffset: { width: 0, height: 0 } } : undefined} />
-            <Text style={{ color, fontSize: 10.5, fontWeight: '700', marginTop: 2.5 }}>{meta.label}</Text>
+            <Text numberOfLines={1} style={{ color, fontSize: 9.5, fontWeight: '700', marginTop: 2 }}>{meta.label}</Text>
             <View style={{ width: focused ? 20 : 0, height: 3, borderRadius: 2, marginTop: 3, backgroundColor: colors.accent }} />
           </Pressable>
         );
@@ -81,6 +82,7 @@ function Tabs() {
       <Tab.Screen name="LiveTab" component={LiveTVScreen} options={{ title: 'Live TV' }} />
       <Tab.Screen name="Drama" component={DramaScreen} />
       <Tab.Screen name="SportsTab" component={SportsScreen} options={{ title: 'Sports' }} />
+      <Tab.Screen name="MusicTab" component={MusicScreen} options={{ title: 'Music' }} />
       <Tab.Screen name="Downloads" component={DownloadsScreen} />
     </Tab.Navigator>
   );

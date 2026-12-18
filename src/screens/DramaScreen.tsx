@@ -42,6 +42,7 @@ import { store } from '../storage/store';
 import { shareDrama } from '../shareTitle';
 import { useTheme } from '../context/ThemeContext';
 import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
+import { useImmersive } from '../immersive';
 import type { StreamSource } from '../types';
 
 type FeedTab = 'forYou' | 'following';
@@ -105,6 +106,8 @@ export default function DramaScreen({ navigation, route }: any) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isFocused = useIsFocused();
+  // Full-screen feed: hide phone status + navigation bars while focused.
+  useImmersive(isFocused);
 
   const routeId: string | undefined = route?.params?.id;
   const routeSeries: DramaSeries | undefined = route?.params?.series;
@@ -1393,7 +1396,7 @@ export default function DramaScreen({ navigation, route }: any) {
         const h = Math.round(e.nativeEvent.layout.height);
         if (h > 0 && Math.abs(h - pageHeight) > 1) setPageHeight(h);
       }}>
-      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      <StatusBar hidden barStyle="light-content" backgroundColor="transparent" translucent />
       {list.length && storeLoaded ? (
         <FlatList
           ref={listRef}

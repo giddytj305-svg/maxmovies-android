@@ -239,7 +239,7 @@ export function LiveTVScreen({ navigation }: any) {
   const checkingEmpty = phase === 'checking' && onAirChannels.length === 0 && catalogue.length > 0;
 
   const listHeader = (
-    <View>
+    <View style={{ paddingTop: 4 }}>
       {allFailed && phase === 'done' ? (
         <View style={{
           flexDirection: 'row', gap: 10, alignItems: 'center', marginBottom: 14,
@@ -251,12 +251,6 @@ export function LiveTVScreen({ navigation }: any) {
             We couldn&apos;t check which channels are on air. Showing all channels — some may not play.
             Pull down to try again.
           </Text>
-        </View>
-      ) : null}
-      {phase === 'checking' && onAirChannels.length > 0 ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <ActivityIndicator color={colors.accent} size="small" />
-          <Text style={{ color: colors.muted, fontSize: 12.5 }}>Updating channel list…</Text>
         </View>
       ) : null}
       {showRecentRow ? (
@@ -378,8 +372,8 @@ export function LiveTVScreen({ navigation }: any) {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0 }}
-        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, paddingVertical: 13, gap: 8 }}>
+        style={{ flexGrow: 0, flexShrink: 0, height: 64 }}
+        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, paddingVertical: 13, gap: 8, alignItems: 'center' }}>
         <Chip label="All" active={filter === 'All'} onPress={() => setFilter('All')} />
         {favourites.length ? (
           <Chip label="Favourites" icon="heart" active={filter === 'Favourites'} onPress={() => setFilter('Favourites')} />
@@ -392,6 +386,15 @@ export function LiveTVScreen({ navigation }: any) {
         ))}
       </ScrollView>
 
+      {phase === 'checking' && onAirChannels.length > 0 ? (
+        <View style={{
+          flexDirection: 'row', alignItems: 'center', gap: 8, height: 30,
+          paddingHorizontal: tokens.screenPad, flexShrink: 0,
+        }}>
+          <ActivityIndicator color={colors.accent} size="small" />
+          <Text style={{ color: colors.muted, fontSize: 12.5 }}>Updating channel list…</Text>
+        </View>
+      ) : null}
       {initialLoading || checkingEmpty ? (
         <View style={{ paddingHorizontal: tokens.screenPad }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 }}>
@@ -406,6 +409,7 @@ export function LiveTVScreen({ navigation }: any) {
         </View>
       ) : (
         <FlatList
+          style={{ flex: 1 }}
           key={`cols-${columns}`}
           data={visible}
           numColumns={columns}

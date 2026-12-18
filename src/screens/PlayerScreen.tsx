@@ -15,6 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { Loading, OfflineBanner, PosterCard, SectionHeader, BrandHeader } from '../components/ui';
 import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
+import { useImmersive } from '../immersive';
 import { movieService } from '../api/movieService';
 import { markDownloadWatched, startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
@@ -160,6 +161,9 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [fitMode, setFitMode] = useState<'fit'|'fill'>('fill');
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // Immersive: hide Android status + navigation (phone control) bars in
+  // fullscreen, restore on exit/unmount (movies, live, sports clips).
+  useImmersive(isFullscreen);
   const [inList, setInList] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
