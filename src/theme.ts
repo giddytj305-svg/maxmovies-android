@@ -18,10 +18,10 @@ export interface Palette {
   badgeBg: string;
 }
 export const darkPalette: Palette = {
-  bg: '#0B0E14', surface: '#101623', card: '#151D2E', text: '#FFFFFF', muted: '#93A1B8',
-  accent: '#2E7CF6', onAccent: '#FFFFFF', border: '#22304A', danger: '#FF4D4F', live: '#FF3B30',
-  glass: 'rgba(21,29,46,0.82)', glassBorder: 'rgba(120,160,230,0.22)',
-  accentSoft: 'rgba(46,124,246,0.18)', gold: '#FFC531',
+  bg: '#020817', surface: '#071226', card: '#0A1730', text: '#FFFFFF', muted: '#9DB1CC',
+  accent: '#1E8CFF', onAccent: '#FFFFFF', border: '#17335E', danger: '#FF4D4F', live: '#FF3B30',
+  glass: 'rgba(10,23,48,0.86)', glassBorder: 'rgba(70,140,255,0.28)',
+  accentSoft: 'rgba(30,140,255,0.20)', gold: '#FFC531',
   badgeBg: 'rgba(5,8,14,0.78)',
 };
 export const lightPalette: Palette = {
@@ -40,7 +40,7 @@ export const tokens = {
   radiusCard: 16,
   radiusPoster: 14,
   radiusChip: 999,
-  posterAspect: 1.5, // height = width * 1.5  (2:3)
+  posterAspect: 1.32, // mockup card ratio (height = width * 1.32)
   type: {
     screenTitle: 28,
     sectionTitle: 19,

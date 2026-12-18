@@ -134,8 +134,8 @@ export function RatingBadge({ rating, style }: { rating?: string; style?: any })
   );
 }
 
-export function Chip({ label, active, onPress, icon }: {
-  label: string; active?: boolean; onPress: () => void; icon?: string;
+export function Chip({ label, active, onPress, icon, chevron }: {
+  label: string; active?: boolean; onPress: () => void; icon?: string; chevron?: boolean;
 }) {
   const { colors } = useTheme();
   return (
@@ -146,33 +146,33 @@ export function Chip({ label, active, onPress, icon }: {
       style={[styles.chip, {
         backgroundColor: active ? colors.accent : colors.glass,
         borderColor: active ? colors.accent : colors.glassBorder,
+        shadowColor: colors.accent, shadowOpacity: active ? 0.55 : 0,
+        shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: active ? 6 : 0,
       }]}>
-      {icon ? <Ionicons name={icon as any} size={14} color={active ? colors.onAccent : colors.accent} /> : null}
-      <Text numberOfLines={1} style={{ color: active ? colors.onAccent : colors.text, fontWeight: '700', fontSize: 13, lineHeight: 17, includeFontPadding: false }}>{label}</Text>
+      {icon ? <Ionicons name={icon as any} size={17} color={active ? colors.onAccent : colors.accent} /> : null}
+      <Text numberOfLines={1} style={{ color: active ? colors.onAccent : colors.text, fontWeight: '800', fontSize: 13.5, lineHeight: 17, includeFontPadding: false }}>{label}</Text>
+      {chevron ? <Ionicons name="chevron-down" size={14} color={active ? colors.onAccent : colors.muted} /> : null}
     </PressableScale>
   );
 }
 
 export function PosterCard({ item, onPress, width = 96 }: { item: Title; onPress: () => void; width?: number }) {
   const { colors } = useTheme();
-  const genre = (item.genre || '').replace(/[\[\]"]/g, '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 2).join(' • ');
-  const meta = [item.year, genre || (item.isSeries ? 'Series' : 'Movie')].filter(Boolean).join('  •  ');
   return (
     <PressableScale onPress={onPress} style={{ width }} accessibilityLabel={item.title}>
-      <View style={{ width, height: width * tokens.posterAspect, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
+      <View style={{ width, height: width * tokens.posterAspect, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
         {item.cover
           ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
           : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="film-outline" size={30} color={colors.muted} /></View>}
-        <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 7, left: 7 }} />
-        {item.isSeries ? (
-          <View style={[styles.badge, { backgroundColor: colors.badgeBg, position: 'absolute', bottom: 7, left: 7 }]}>
-            <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '800' }}>SERIES</Text>
-          </View>
-        ) : null}
+        <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 6, left: 6 }} />
+        <View style={{ position: 'absolute', bottom: 6, right: 6, width: 24, height: 24, borderRadius: 12,
+          backgroundColor: 'rgba(2,8,23,0.72)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)',
+          alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="play" size={12} color="#fff" style={{ marginLeft: 1.5 }} />
+        </View>
       </View>
-      <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12, fontWeight: '700', marginTop: 6, lineHeight: 15, height: 15 }}>{item.title}</Text>
-      <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13, height: 13, marginTop: 2 }}>{meta}</Text>
+      <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 6, lineHeight: 15.5, height: 31 }}>{item.title}</Text>
     </PressableScale>
   );
 }
@@ -184,43 +184,58 @@ export function Rail({ title, items, onPressItem, onSeeAll, badge }: {
 }) {
   if (!items?.length) return null;
   const { colors } = useTheme();
+  const t = title.toLowerCase();
+  const icon = t.includes('trend') ? 'flame' : t.includes('series') ? 'tv'
+    : t.includes('popular') || t.includes('top') ? 'trophy' : 'film';
+  const iconColor = icon === 'flame' ? '#FF7A1A' : icon === 'trophy' ? colors.gold : colors.accent;
   return (
-    <View style={{ marginHorizontal: 12, marginTop: 12, paddingTop: 2, paddingBottom: 14, borderRadius: 18,
-      borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.surface }}>
-      <SectionHeader title={title} onSeeAll={onSeeAll} badge={badge} />
+    <View style={{ marginTop: 20 }}>
+      <SectionHeader title={title} onSeeAll={onSeeAll} badge={badge} icon={icon} iconColor={iconColor} />
       <FlatList horizontal data={items} keyExtractor={(i, idx) => `${i.id}-${idx}`}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 12, gap: 10 }}
         initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
-        renderItem={({ item }) => <PosterCard item={item} width={90} onPress={() => onPressItem(item)} />} />
+        renderItem={({ item }) => <PosterCard item={item} width={82} onPress={() => onPressItem(item)} />} />
     </View>
   );
 }
 
-/** Continue Watching card: 16:9 cover, play overlay, progress, time left. */
-export function ContinueWatchingCard({ item, onPress, width = 168 }: {
+/** Continue Watching wide card (mockup): thumb + play, title, S/E + time
+ *  left, progress bar, overflow icon. Vector icons only. */
+export function ContinueWatchingCard({ item, onPress, width = 336 }: {
   item: ProgressEntry; onPress: () => void; width?: number;
 }) {
   const { colors } = useTheme();
   const pct = item.durationSec ? Math.min(100, (item.positionSec / item.durationSec) * 100) : 0;
   const leftMin = item.durationSec ? Math.max(0, Math.round((item.durationSec - item.positionSec) / 60)) : 0;
-  const sub = [item.isSeries ? `S${item.season} E${item.episode}` : '', leftMin ? `${leftMin}m left` : '']
-    .filter(Boolean).join('  •  ');
+  const sub = [item.isSeries ? `S${item.season} \u2022 E${item.episode}` : 'Movie', leftMin ? `${leftMin} min left` : '']
+    .filter(Boolean).join('   ');
   return (
-    <PressableScale onPress={onPress} style={{ width }} accessibilityLabel={`Continue ${item.title}`}>
-      <View style={{ width, height: width * 0.56, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
+    <PressableScale onPress={onPress} accessibilityLabel={`Continue ${item.title}`}
+      style={{ width, height: 92, flexDirection: 'row', borderRadius: 14, overflow: 'hidden',
+        backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.glassBorder }}>
+      <View style={{ width: 132, height: 92, backgroundColor: colors.card }}>
         {item.cover ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.badgeBg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.glassBorder }}>
-            <Ionicons name="play" size={19} color="#fff" style={{ marginLeft: 2 }} />
+          <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(2,8,23,0.62)',
+            alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.75)' }}>
+            <Ionicons name="play" size={17} color="#fff" style={{ marginLeft: 2 }} />
           </View>
         </View>
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: 'rgba(255,255,255,0.25)' }}>
-          <View style={{ height: 4, width: `${pct}%`, backgroundColor: colors.accent }} />
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3.5, backgroundColor: 'rgba(255,255,255,0.25)' }}>
+          <View style={{ height: 3.5, width: `${pct}%`, backgroundColor: colors.accent }} />
         </View>
       </View>
-      <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700', fontSize: 12.5, marginTop: 7 }}>{item.title}</Text>
-      {sub ? <Text style={{ color: colors.muted, fontSize: tokens.type.meta, marginTop: 2 }}>{sub}</Text> : null}
+      <View style={{ flex: 1, paddingHorizontal: 14, paddingVertical: 13, justifyContent: 'center' }}>
+        <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 15.5 }}>{item.title}</Text>
+        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>{sub}</Text>
+        <View style={{ height: 4, borderRadius: 2, backgroundColor: colors.border, marginTop: 11, overflow: 'hidden' }}>
+          <View style={{ height: 4, width: `${pct}%`, backgroundColor: colors.accent, borderRadius: 2 }} />
+        </View>
+      </View>
+      <View style={{ justifyContent: 'center', paddingRight: 8 }}>
+        <Ionicons name="ellipsis-vertical" size={18} color={colors.muted} />
+      </View>
     </PressableScale>
   );
 }
@@ -322,10 +337,13 @@ export function ScreenHeader({ title, subtitle, navigation, right }: {
     </View>
   );
 }
-export function SectionHeader({ title, onSeeAll, badge }: { title: string; onSeeAll?: () => void; badge?: string }) {
+export function SectionHeader({ title, onSeeAll, badge, icon, iconColor }: {
+  title: string; onSeeAll?: () => void; badge?: string; icon?: string; iconColor?: string;
+}) {
   const { colors } = useTheme();
   return <View style={styles.sectionHeader}>
-    <Text style={{ color: colors.text, fontSize: 16, lineHeight: 20, fontWeight: '900', flexShrink: 1 }} numberOfLines={1}>{title}</Text>
+    {icon ? <Ionicons name={icon as any} size={19} color={iconColor ?? colors.accent} /> : null}
+    <Text style={{ color: colors.text, fontSize: 17.5, lineHeight: 21, fontWeight: '900', flexShrink: 1 }} numberOfLines={1}>{title}</Text>
     {badge ? (
       <View style={[styles.badge, { backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.glassBorder }]}>
         <Text style={{ color: colors.accent, fontSize: 10, fontWeight: '800' }}>{badge}</Text>
@@ -334,8 +352,8 @@ export function SectionHeader({ title, onSeeAll, badge }: { title: string; onSee
     <View style={{ flex: 1 }} />
     {onSeeAll ? (
       <PressableScale onPress={onSeeAll} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
-        <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>See all</Text>
-        <Ionicons name="chevron-forward" size={14} color={colors.accent} />
+        <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>See All</Text>
+        <Ionicons name="arrow-forward" size={14} color={colors.accent} />
       </PressableScale>
     ) : null}
   </View>;
@@ -345,8 +363,8 @@ const styles = StyleSheet.create({
   stateCard: { alignItems: 'center', paddingVertical: 26, paddingHorizontal: 24, borderRadius: 20, borderWidth: 1, alignSelf: 'stretch' },
   btn: { marginTop: 16, paddingHorizontal: 26, paddingVertical: 11, borderRadius: 999 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
-  chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
+  chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 42, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 999, borderWidth: 1, flexShrink: 0 },
   resultRow: { flexDirection: 'row', alignItems: 'center', gap: 13, marginHorizontal: tokens.screenPad, marginBottom: 11, padding: 11, borderRadius: tokens.radiusCard, borderWidth: 1 },
   playPill: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, marginTop: 9 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, marginTop: 12, marginBottom: 10, minHeight: 24 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, marginBottom: 11, minHeight: 24 },
 });

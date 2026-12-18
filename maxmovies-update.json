@@ -1,10 +1,10 @@
 {
-  "version": "1.1.7",
-  "title": "Offline resilience",
+  "version": "1.1.8",
+  "title": "New Home look",
   "notes": [
-    "No internet no longer crashes pages",
-    "Saved titles show offline with small banner",
-    "Streams pause and retry automatically on reconnect"
+    "Home redesigned to the new MaxMovies look",
+    "Featured hero, category pills and poster rails",
+    "New bottom bar with centre Play button"
   ],
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
   "mandatory": false
