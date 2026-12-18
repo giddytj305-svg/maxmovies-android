@@ -6,7 +6,7 @@ import { addNotification, categoryEnabled } from '../storage/notifications';
 import { syncService } from '../backend/syncService';
 import type { NotificationCategory } from '../types';
 
-/** Android channels per category. The send-notification Edge Function (deployed slug `swift-action`) sets
+/** Android channels per category. The send-notification Edge Function (deployed slug `smooth-worker`) sets
  *  the same channel_id in its FCM payload — keep both sides in sync. */
 export const CHANNEL_IDS: Record<string, string> = {
   updates: 'maxmovies-updates', update: 'maxmovies-updates',
@@ -30,7 +30,7 @@ export async function configureNotifications(): Promise<void> {
     await Notifications.setNotificationChannelAsync('maxmovies-live', {
       name: 'Live', description: 'Live TV and sports alerts', importance: Notifications.AndroidImportance.HIGH, lightColor: '#2F7CFF' });
     await Notifications.setNotificationChannelAsync('maxmovies-system', {
-      name: 'Announcements', description: 'Important MaxMovies announcements', importance: Notifications.AndroidImportance.DEFAULT, lightColor: '#2F7CFF' });
+      name: 'Announcements', description: 'Important MaxMovies announcements', importance: Notifications.AndroidImportance.HIGH, lightColor: '#2F7CFF' });
   }
   configured = true;
 }
@@ -56,25 +56,108 @@ export async function requestNotificationPermission(): Promise<boolean> {
  * FCM registration (Phase C): with google-services.json in the build,
  * getDevicePushTokenAsync returns the raw Firebase token on Android.
  * Registers it in Supabase device_tokens (guest or signed-in) so the
- * send-notification Edge Function (slug `swift-action`) can reach this phone. Fails soft:
+ * send-notification Edge Function (slug `smooth-worker`) can reach this phone. Fails soft:
  * Expo Go / no permission / schema not run yet => returns false, app fine.
  * Never prompts — call requestNotificationPermission() for the prompt.
  */
 export async function registerPushToken(): Promise<boolean> {
+  const now = Date.now();
   try {
-    if (Platform.OS !== 'android') return false;
-    if (!(await notificationPermission())) return false;
+    if (Platform.OS !== 'android') {
+      await savePushStatus({ lastAttemptAt: now, registered: false, error: 'Not Android' });
+      return false;
+    }
+    if (!(await notificationPermission())) {
+      await savePushStatus({ lastAttemptAt: now, permission: false, registered: false,
+        error: 'Notification permission not granted' });
+      return false;
+    }
     const token = await Notifications.getDevicePushTokenAsync();
-    if (!token?.data || typeof token.data !== 'string') return false;
-    return await syncService.registerDeviceToken(
+    if (!token?.data || typeof token.data !== 'string') {
+      await savePushStatus({ lastAttemptAt: now, permission: true, registered: false,
+        error: 'No FCM token returned by device' });
+      return false;
+    }
+    const ok = await syncService.registerDeviceToken(
       token.data, Constants.expoConfig?.version ?? undefined);
-  } catch { return false; }
+    await savePushStatus({ lastAttemptAt: now, permission: true, registered: ok,
+      lastSuccessAt: ok ? now : undefined,
+      error: ok ? null : 'Server rejected token registration',
+      tokenSuffix: token.data.slice(-6) });
+    return ok;
+  } catch (e: any) {
+    await savePushStatus({ lastAttemptAt: now, registered: false,
+      error: String(e?.message || e || 'Registration failed').slice(0, 160) });
+    return false;
+  }
 }
 
 const SERVER_CATEGORY: Record<string, NotificationCategory> = {
   updates: 'update', downloads: 'download', trending: 'trending',
   live: 'system', system: 'system',
 };
+
+
+export interface PushStatus {
+  permission: boolean; registered: boolean;
+  lastAttemptAt: number | null; lastSuccessAt: number | null;
+  error: string | null; tokenSuffix: string | null;
+}
+const PUSH_STATUS_KEY = 'maxmovies:pushStatus';
+export async function getPushStatus(): Promise<PushStatus> {
+  const fallback: PushStatus = { permission: false, registered: false,
+    lastAttemptAt: null, lastSuccessAt: null, error: null, tokenSuffix: null };
+  try {
+    const raw = await AsyncStorage.getItem(PUSH_STATUS_KEY);
+    const saved = raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    saved.permission = await notificationPermission().catch(() => saved.permission);
+    if (!saved.permission) saved.registered = false;
+    return saved;
+  } catch { return fallback; }
+}
+async function savePushStatus(patch: Partial<PushStatus>): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(PUSH_STATUS_KEY);
+    const cur = raw ? JSON.parse(raw) : {};
+    await AsyncStorage.setItem(PUSH_STATUS_KEY, JSON.stringify({ ...cur, ...patch }));
+  } catch {}
+}
+
+/**
+ * Pull server inbox rows (broadcast + personal) into the local
+ * Notification Center, deduped by server notification id. This is the
+ * safety net: even if Android/FCM never displays the push (battery
+ * killers, permission, app killed), the message appears in-app on
+ * next launch / Notification Center open. Returns rows merged.
+ */
+export async function refreshServerInbox(): Promise<number> {
+  try {
+    const { data, error } = await syncService.fetchInbox(50) as any;
+    if (error || !Array.isArray(data)) return 0;
+    let merged = 0;
+    for (const row of [...data].reverse()) {
+      if (!row?.id || !row?.title) continue;
+      const category = SERVER_CATEGORY[row.category] ?? 'system';
+      const deepLink = row.deep_link || '';
+      const titleId = deepLink.startsWith('maxmovies://title/')
+        ? deepLink.slice('maxmovies://title/'.length).split(/[/?#]/)[0] : '';
+      const added = await addNotification({
+        dedupeKey: `push-${row.id}`,
+        category,
+        title: row.title,
+        body: row.body || '',
+        image: row.image_url || undefined,
+        createdAt: Date.parse(row.created_at) || Date.now(),
+        action: titleId ? { type: 'details', titleId }
+          : category === 'update' ? { type: 'update' }
+          : category === 'download' ? { type: 'downloads' }
+          : { type: 'none' },
+      });
+      if (added) merged += 1;
+    }
+    return merged;
+  } catch { return 0; }
+}
 
 /**
  * A server push arrived (foreground) or was tapped: mirror it into the
@@ -93,7 +176,7 @@ export async function recordPushInInbox(
     const titleId = deepLink.startsWith('maxmovies://title/')
       ? deepLink.slice('maxmovies://title/'.length).split(/[/?#]/)[0] : '';
     await addNotification({
-      dedupeKey: `push-${d.campaignId || d.notificationId}`,
+      dedupeKey: `push-${d.notificationId || d.campaignId}`,
       category,
       title: title || d.title || 'MaxMovies',
       body: body || d.body || '',
@@ -109,7 +192,7 @@ export async function recordPushInInbox(
  * App update found: always record it in the Notification Center inbox
  * (deduped per version, respects the Updates toggle), and show the Android
  * notification once per version if permission is granted.
- * Server push: FCM via send-notification Edge Function (slug `swift-action`, Phase C).
+ * Server push: FCM via send-notification Edge Function (slug `smooth-worker`, Phase C).
  */
 export async function notifyUpdateAvailable(version: string, title?: string, notes?: string[]): Promise<void> {
   try {

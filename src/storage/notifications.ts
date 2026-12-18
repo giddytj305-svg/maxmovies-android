@@ -61,6 +61,7 @@ export interface NewNotification {
   body: string;
   image?: string;
   action?: AppNotification['action'];
+  createdAt?: number;
 }
 
 /**
@@ -81,7 +82,7 @@ export async function addNotification(input: NewNotification): Promise<AppNotifi
       body: input.body,
       image: input.image,
       action: input.action ?? { type: 'none' },
-      createdAt: Date.now(),
+      createdAt: input.createdAt ?? Date.now(),
       read: false,
     };
     await store.setNotifications([entry, ...list].slice(0, MAX_ENTRIES));

@@ -1,8 +1,9 @@
 {
-  "version": "1.1.4",
-  "title": "MaxMovies",
+  "version": "1.1.5",
+  "title": "Push notifications fix",
   "notes": [
-    "Downloads folders: series/drama episodes grouped, compact library, offline drama portrait player."
+    "Announcements now appear in Notification Center on open",
+    "Push registration status shown in Profile"
   ],
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
   "mandatory": false

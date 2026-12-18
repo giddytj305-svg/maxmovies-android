@@ -10,7 +10,7 @@ import { store } from '../storage/store';
 export { DownloadsScreen } from './DownloadsScreen';
 import { updateService, currentVersion } from '../api/updateService';
 import { getLocalProfile, setLocalProfile, PROFILE_COLORS, PROFILE_ICONS, type LocalProfile } from '../profile/profile';
-import { notificationPermission, requestNotificationPermission, notifyUpdateAvailable } from '../api/notifications';
+import { notificationPermission, requestNotificationPermission, notifyUpdateAvailable, getPushStatus, registerPushToken, type PushStatus } from '../api/notifications';
 import { QUALITY_OPTIONS, type Title, type ProgressEntry, type QualityPreference, type DiagnosticsRecord } from '../types';
 import type { ThemeMode } from '../theme';
 
@@ -76,6 +76,7 @@ export function ProfileScreen({ navigation }: any) {
   const [editing, setEditing] = useState(false);
   const [stats, setStats] = useState({ list: 0, history: 0, downloads: 0 });
   const [notif, setNotif] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
   const load = useCallback(() => {
     getLocalProfile().then(setProfile);
@@ -83,10 +84,11 @@ export function ProfileScreen({ navigation }: any) {
       .then(([l, h, d]) => setStats({ list: l.length, history: h.length, downloads: d.filter((x: any) => x.status === 'completed' || x.completedAt).length }))
       .catch(() => {});
     notificationPermission().then(setNotif).catch(() => {});
+    getPushStatus().then(setPushStatus).catch(() => {});
   }, []);
   useFocusEffect(load);
   const save = (patch: Partial<LocalProfile>) => { const next = { ...profile, ...patch }; setProfile(next); setLocalProfile(next); };
-  const toggleNotif = async (on: boolean) => { if (on) setNotif(await requestNotificationPermission()); else showDialog('Notifications', 'Turn off MaxMovies notifications in Android Settings > Apps > MaxMovies > Notifications.'); };
+  const toggleNotif = async (on: boolean) => { if (on) { setNotif(await requestNotificationPermission()); await registerPushToken().catch(() => {}); setPushStatus(await getPushStatus().catch(() => null)); } else showDialog('Notifications', 'Turn off MaxMovies notifications in Android Settings > Apps > MaxMovies > Notifications.'); };
   const checkUpdate = async () => {
     try { const u = await updateService.check();
       if (u.available) { notifyUpdateAvailable(u.version, u.title, u.notes).catch(() => {});
@@ -134,6 +136,11 @@ export function ProfileScreen({ navigation }: any) {
         <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontWeight: '700' }}>Update notifications</Text>
           <Text style={{ color: colors.muted, fontSize: 12 }}>Get notified when a new MaxMovies version is ready</Text></View>
         <Switch value={notif} onValueChange={toggleNotif} /></View>
+      <Text style={{ color: pushStatus?.registered ? '#22C55E' : colors.muted, fontSize: 12, marginBottom: 10, marginLeft: 4 }}>
+        {pushStatus?.registered
+          ? `Push registered on this phone${pushStatus.tokenSuffix ? ` (…${pushStatus.tokenSuffix})` : ''} — announcements can reach you.`
+          : `Push not registered${pushStatus?.error ? `: ${pushStatus.error}` : ''}. Turn notifications on, then reopen the app.`}
+      </Text>
       <Row icon="cloud-download-outline" label={`Check for Updates (v${currentVersion()})`} onPress={checkUpdate} />
       <Row icon="settings-outline" label="Settings" onPress={() => navigation.navigate('Settings')} />
     </ScrollView>

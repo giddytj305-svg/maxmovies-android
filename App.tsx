@@ -23,7 +23,7 @@ import { NovelsScreen, NovelChaptersScreen, ReaderScreen, NewsScreen, NewsArticl
 import { MyListScreen, HistoryScreen, DownloadsScreen, ProfileScreen, SettingsScreen } from './src/screens/LibraryScreens';
 import { updateService } from './src/api/updateService';
 import * as Notifications from 'expo-notifications';
-import { configureNotifications, notifyUpdateAvailable, registerPushToken, recordPushInInbox } from './src/api/notifications';
+import { configureNotifications, notifyUpdateAvailable, registerPushToken, recordPushInInbox, refreshServerInbox } from './src/api/notifications';
 import { ensureWelcomeNotice, maybeAddTrendingDigest } from './src/api/notificationDigest';
 import NotificationCenterScreen from './src/screens/NotificationCenterScreen';
 import AnimatedSplash from './src/components/AnimatedSplash';
@@ -68,6 +68,7 @@ function Root() {
   const [showSplash, setShowSplash] = useState(true);
   useEffect(() => {
     configureNotifications().then(() => registerPushToken()).catch(() => {});
+    refreshServerInbox().catch(() => {}); // server messages land in inbox even if push never displayed
     // Notification Center inbox: one-time welcome notice + daily trending
     // digest (real trending data, throttled, respects category toggles).
     ensureWelcomeNotice().catch(() => {});

@@ -13,6 +13,7 @@ import {
   getNotificationSettings, updateNotificationSettings, relativeTime,
 } from '../storage/notifications';
 import { updateService, currentVersion } from '../api/updateService';
+import { refreshServerInbox } from '../api/notifications';
 import type { AppNotification, NotificationCategory, NotificationSettings } from '../types';
 
 // Notification Center (Max, 2026-12-16): local inbox for app updates,
@@ -51,7 +52,7 @@ export default function NotificationCenterScreen({ navigation }: any) {
     getNotifications().then((list) => { setItems(list); setLoading(false); }).catch(() => setLoading(false));
     getNotificationSettings().then(setSettings).catch(() => {});
   }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(); refreshServerInbox().then(load).catch(() => {}); }, [load]));
   useEffect(() => onNotificationsChanged(load), [load]);
 
   const unread = items.filter((n) => !n.read).length;
@@ -213,6 +214,8 @@ export default function NotificationCenterScreen({ navigation }: any) {
         keyExtractor={(n) => n.id}
         renderItem={renderItem}
         contentContainerStyle={{ paddingBottom: 28 }}
+        refreshing={false}
+        onRefresh={() => { refreshServerInbox().then(load).catch(() => {}); }}
         ListEmptyComponent={loading ? (
           <View style={{ alignItems: 'center', paddingTop: 70 }}>
             <ActivityIndicator color={colors.accent} size="large" />
@@ -240,8 +243,8 @@ export default function NotificationCenterScreen({ navigation }: any) {
             </Text>
             <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, marginBottom: 12 }}>
               Choose what lands here and in your Android notifications. Entries are
-              created when you open the app or a download finishes — push alerts
-              while the app is closed are coming in a later update.
+              created when you open the app or a download finishes — server announcements
+              also appear here when you open the app.
             </Text>
             <View style={{
               backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1,
