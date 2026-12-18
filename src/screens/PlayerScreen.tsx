@@ -634,16 +634,16 @@ export default function PlayerScreen({ route, navigation }: any) {
   const doShare = () => shareTitle({ id: p.id, title: detail?.title || p.title,
     year: detail?.year, rating: detail?.rating, isSeries: !!p.isSeries, season, episode });
   const actionBtn = (icon: string, label: string, onPress: () => void) => (
-    <Pressable onPress={onPress} hitSlop={6} style={{ alignItems: 'center', minWidth: 64, paddingVertical: 4 }}>
-      <Ionicons name={icon as any} size={23} color={colors.text} />
-      <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>{label}</Text>
+    <Pressable onPress={onPress} hitSlop={6} style={{ alignItems: 'center', minWidth: 54, paddingVertical: 2 }}>
+      <Ionicons name={icon as any} size={19} color={colors.text} />
+      <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '600', marginTop: 2 }}>{label}</Text>
     </Pressable>
   );
 
   const playerBlock = (
       <View style={isFullscreen
         ? { flex: 1, backgroundColor: '#000', position: 'relative' }
-        : { width: '100%', aspectRatio: 16 / 9, marginTop: insets.top, backgroundColor: '#000', position: 'relative' }}>
+        : { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000', position: 'relative' }}>
       <PlayerErrorBoundary key={boundaryKey} onError={(message) => advanceOrFail(message)}>
         <VideoView player={player} style={{ flex: 1, backgroundColor: '#000' }}
           nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
@@ -676,7 +676,7 @@ export default function PlayerScreen({ route, navigation }: any) {
 
       {statusText ? (
         <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
-          alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' }}>
+          alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator color={colors.accent} size="large" />
           <Text style={{ color: '#fff', marginTop: 10, fontWeight: '700' }}>Loading…</Text>
         </View>
@@ -701,13 +701,10 @@ export default function PlayerScreen({ route, navigation }: any) {
             <Pressable hitSlop={10} onPress={() => { if (isFullscreen) exitFullscreen(); else navigation.goBack(); }}>
               <Ionicons name="arrow-back" size={23} color="#fff" />
             </Pressable>
-            <Image source={require('../../assets/icon.png')} accessibilityLabel="MaxMovies"
-              style={{ width: 30, height: 30, borderRadius: 8 }} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 10.5, letterSpacing: 0.8 }}>MAXMOVIES</Text>
-              <Text numberOfLines={2} style={{ color: '#fff', fontWeight: '800', fontSize: 14.5, lineHeight: 18 }}>{p.title}</Text>
+              <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '800', fontSize: 13, lineHeight: 16, textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 5 }}>{p.title}</Text>
               {p.isSeries && episode ? (
-                <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 }}>
+                <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, marginTop: 1 }}>
                   Season {season} • Episode {episode}
                 </Text>
               ) : isLive ? (
@@ -729,15 +726,15 @@ export default function PlayerScreen({ route, navigation }: any) {
           <View pointerEvents="box-none" style={styles.centerRow}>
             {!isLive ? (
             <Pressable hitSlop={14} onPress={() => safeSeek(-10)} style={styles.centerBtn}>
-              <Ionicons name="play-back" size={27} color="#fff" />
+              <Ionicons name="play-back" size={22} color="#fff" />
               <Text style={styles.centerLabel}>10</Text>
             </Pressable>) : null}
             <Pressable hitSlop={14} onPress={safeTogglePlay} style={styles.playBtn}>
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={34} color="#fff" />
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={26} color="#fff" />
             </Pressable>
             {!isLive ? (
             <Pressable hitSlop={14} onPress={() => safeSeek(10)} style={styles.centerBtn}>
-              <Ionicons name="play-forward" size={27} color="#fff" />
+              <Ionicons name="play-forward" size={22} color="#fff" />
               <Text style={styles.centerLabel}>10</Text>
             </Pressable>) : null}
           </View>
@@ -842,23 +839,22 @@ export default function PlayerScreen({ route, navigation }: any) {
   );
   const belowContent = !isFullscreen ? (
         <>
-          <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-            <View style={{ flexDirection: 'row', gap: 14, padding: 14, borderRadius: 18, borderWidth: 1,
+          <View style={{ paddingHorizontal: 12, paddingTop: 10 }}>
+            <View style={{ flexDirection: 'row', gap: 10, padding: 10, borderRadius: 14, borderWidth: 1,
               backgroundColor: colors.glass, borderColor: colors.glassBorder }}>
               {(detail?.cover || p.cover) ? (
                 <CachedImage uri={detail?.backdrop || detail?.cover || p.cover} widthPx={420}
-                  style={{ width: 96, height: 96, borderRadius: 14, borderWidth: 1, borderColor: colors.glassBorder }} />
+                  style={{ width: 64, height: 64, borderRadius: 10, borderWidth: 1, borderColor: colors.glassBorder }} />
               ) : (
-                <View style={{ width: 96, height: 96, borderRadius: 14, backgroundColor: colors.card,
+                <View style={{ width: 64, height: 64, borderRadius: 10, backgroundColor: colors.card,
                   alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name={isLive ? 'tv-outline' : 'film-outline'} size={34} color={colors.muted} />
+                  <Ionicons name={isLive ? 'tv-outline' : 'film-outline'} size={24} color={colors.muted} />
                 </View>
               )}
               <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 10.5, letterSpacing: 0.8 }}>MAXMOVIES</Text>
-                <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900', lineHeight: 25, marginTop: 3 }}>{detail?.title || p.title}</Text>
+                <Text style={{ color: colors.text, fontSize: 16, fontWeight: '900', lineHeight: 20 }}>{detail?.title || p.title}</Text>
             {p.isSeries && episode ? (
-              <Text style={{ color: colors.accent, fontWeight: '700', marginTop: 3 }}>
+              <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 12, marginTop: 2 }}>
                 Season {season} • Episode {episode}{hasNext ? `  •  Next: E${episode + 1}` : ''}
               </Text>) : null}
             {isLive ? (
@@ -866,14 +862,14 @@ export default function PlayerScreen({ route, navigation }: any) {
                 ● Live now{p.liveCategory ? `  •  ${p.liveCategory}` : ''}
               </Text>
             ) : null}
-            {metaLine ? <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 5 }}>{metaLine}</Text> : null}
+            {metaLine ? <Text style={{ color: colors.muted, fontSize: 11.5, marginTop: 3 }}>{metaLine}</Text> : null}
             {detail?.rating && detail.rating !== '0' ? (
-              <Text style={{ color: colors.text, fontWeight: '700', marginTop: 5 }}>★ {detail.rating}</Text>) : null}
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 12, marginTop: 3 }}>★ {detail.rating}</Text>) : null}
               </View>
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12 }}>
+          <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 12, marginTop: 8 }}>
             {isLive ? actionBtn('arrow-back-outline', 'Channels', () => navigation.goBack()) : null}
             {detail ? actionBtn('download-outline', downloading ? 'Starting…' : 'Download', doDownload) : null}
             {detail ? actionBtn(inList ? 'checkmark' : 'add', 'My List', async () => setInList(await store.toggleMyList(detail))) : null}
@@ -883,10 +879,10 @@ export default function PlayerScreen({ route, navigation }: any) {
           {seasons.length ? (
             <View>
               <SectionHeader title="Episodes" />
-              <View style={{ paddingHorizontal: 16 }}>
+              <View style={{ paddingHorizontal: 12 }}>
                 <Pressable onPress={() => setSeasonMenuOpen(!seasonMenuOpen)}
                   style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6,
-                    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18,
+                    paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14,
                     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
                   <Text style={{ color: colors.text, fontWeight: '700' }}>Season {activeSeason}</Text>
                   <Ionicons name={seasonMenuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
@@ -905,14 +901,14 @@ export default function PlayerScreen({ route, navigation }: any) {
                   </View>
                 ) : null}
               </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 12 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingHorizontal: 12, marginTop: 8 }}>
                 {Array.from({ length: activeMaxEpisode }, (_, i) => i + 1).map((ep) => {
                   const active = activeSeason === season && ep === episode;
                   return (
                     <Pressable key={ep} disabled={active}
                       onPress={() => navigation.replace('Player',
                         { ...p, season: activeSeason, episode: ep, maxEpisode: activeMaxEpisode, resumeSec: 0 })}
-                      style={{ minWidth: 48, paddingVertical: 9, borderRadius: 12, alignItems: 'center',
+                      style={{ minWidth: 40, paddingVertical: 6, borderRadius: 10, alignItems: 'center',
                         backgroundColor: active ? colors.accent : colors.surface,
                         borderWidth: 1, borderColor: active ? colors.accent : colors.border }}>
                       <Text style={{ color: active ? colors.onAccent : colors.text, fontWeight: '700' }}>
@@ -927,7 +923,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           {detail?.description ? (
             <View>
               <SectionHeader title="Synopsis" />
-              <Text style={{ color: colors.muted, lineHeight: 21, paddingHorizontal: 16 }}>{detail.description}</Text>
+              <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 12 }}>{detail.description}</Text>
             </View>
           ) : null}
 
@@ -935,7 +931,7 @@ export default function PlayerScreen({ route, navigation }: any) {
             <View>
               <SectionHeader title={detail?.isSeries ? 'Related Series' : 'Related Movies'} />
               <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
+                contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}>
                 {detail.related.map((item) => (
                   <PosterCard key={item.id} item={item}
                     onPress={() => navigation.navigate('Details', { id: item.id })} />
@@ -945,7 +941,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           ) : null}
 
           {!detail && !p.id ? (
-            <Text style={{ color: colors.muted, paddingHorizontal: 16, marginTop: 14, lineHeight: 20 }}>
+            <Text style={{ color: colors.muted, fontSize: 12.5, paddingHorizontal: 12, marginTop: 10, lineHeight: 18 }}>
               Tap the expand button for fullscreen. Back returns here first, then leaves the player.
             </Text>
           ) : null}
@@ -955,7 +951,8 @@ export default function PlayerScreen({ route, navigation }: any) {
     <View style={{ flex: 1, backgroundColor: isFullscreen ? '#000' : colors.bg }}>
       <StatusBar hidden={isFullscreen} barStyle="light-content" backgroundColor="#000" />
       {isFullscreen ? playerBlock : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 36 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}>
+          <BrandHeader navigation={navigation} compact style={{ paddingTop: insets.top + 8, paddingBottom: 8 }} />
           {playerBlock}
           {belowContent}
         </ScrollView>
@@ -967,24 +964,22 @@ export default function PlayerScreen({ route, navigation }: any) {
 const styles = StyleSheet.create({
   topBar: {
     position: 'absolute', top: 0, left: 0, right: 0,
-    flexDirection: 'row', alignItems: 'center', gap: 14,
-    paddingTop: 46, paddingHorizontal: 16, paddingBottom: 26,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingTop: 10, paddingHorizontal: 12, paddingBottom: 10,
   },
   centerRow: {
     position: 'absolute', left: 0, right: 0, top: '42%',
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 34,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 26,
   },
   centerBtn: { alignItems: 'center', padding: 10 },
   centerLabel: { color: '#fff', fontSize: 11, fontWeight: '800', marginTop: -2 },
   playBtn: {
-    width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.45)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.65)',
+    width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.28)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.65)',
   },
   bottomBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
-    paddingHorizontal: 16, paddingTop: 22, paddingBottom: 26,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10,
   },
   timeText: { color: '#fff', fontSize: 12, fontWeight: '700', minWidth: 42, textAlign: 'center' },
   seekTrack: { flex: 1, height: 26, justifyContent: 'center' },
