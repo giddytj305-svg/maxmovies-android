@@ -364,17 +364,17 @@ export function ScreenHeader({ title, subtitle, navigation, right, showBack }: {
   return (
     <View>
       <BrandHeader navigation={navigation} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: tokens.screenPad, paddingTop: 14, paddingBottom: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: tokens.screenPad, paddingTop: 8, paddingBottom: 6 }}>
         {showBack ? (
           <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
-            style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+            style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
               backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }}>
-            <Ionicons name="arrow-back" size={20} color={colors.text} />
+            <Ionicons name="arrow-back" size={18} color={colors.text} />
           </PressableScale>
         ) : null}
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={2} style={{ color: colors.text, fontSize: tokens.type.screenTitle, fontWeight: '900', lineHeight: 29 }}>{title}</Text>
-          {subtitle ? <Text numberOfLines={2} style={{ color: colors.muted, marginTop: 3, fontSize: 12.5, lineHeight: 16 }}>{subtitle}</Text> : null}
+          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 20, fontWeight: '900', lineHeight: 24 }}>{title}</Text>
+          {subtitle ? <Text numberOfLines={1} style={{ color: colors.muted, marginTop: 1, fontSize: 11.5, lineHeight: 14 }}>{subtitle}</Text> : null}
         </View>
         {right}
       </View>

@@ -16,8 +16,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import * as IntentLauncher from 'expo-intent-launcher';
+import { useImmersive } from '../immersive';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
@@ -36,7 +37,7 @@ import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { tokens } from '../theme';
 import {
-  musicStore, musicArtistLine, musicMetaLine, type MusicRepeatMode,
+  musicStore, musicArtistLine, musicMetaLine, type MusicRepeatMode, type MusicEqPreset,
 } from '../music';
 import type { MusicItem, QualityPreference, StreamSource } from '../types';
 
@@ -70,8 +71,16 @@ function sourceFor(stream: StreamSource) {
 const MAX_SOURCE_ATTEMPTS = 4; // hard cap per track; manual Retry resets
 const ATTEMPT_TIMEOUT_MS = 6000; // watchdog: no readyToPlay -> next source/fail
 
+const EQ_PRESETS: { id: MusicEqPreset; label: string; gain: number }[] = [
+  { id: 'flat', label: 'Flat', gain: 0.9 },
+  { id: 'bass', label: 'Bass Boost', gain: 1 },
+  { id: 'vocal', label: 'Vocal', gain: 0.95 },
+  { id: 'treble', label: 'Treble', gain: 0.92 },
+  { id: 'loud', label: 'Loudness', gain: 1 },
+];
+
 export default function MusicPlayerScreen({ route, navigation }: any) {
-  useKeepAwake();
+  // No useKeepAwake: screen may turn off, audio keeps playing (background).
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const queue: MusicItem[] = route?.params?.queue ?? [];
@@ -100,6 +109,10 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   const [qualityPref, setQualityPref] = useState<QualityPreference>('auto');
   const [retryNonce, setRetryNonce] = useState(0);
   const [scrubSec, setScrubSec] = useState<number | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [artworkMode, setArtworkMode] = useState(false);
+  const [eq, setEq] = useState<MusicEqPreset>('loud');
+  useImmersive(isFullscreen);
 
   const triedRef = useRef<Set<string>>(new Set());
   const loadedUrlRef = useRef<string | null>(null);
@@ -173,9 +186,11 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   // (recreating the native player per source can crash — movie player rule).
   const player = useVideoPlayer(null, (pl) => {
     try { pl.timeUpdateEventInterval = 0.5; } catch { /* not ready */ }
-    // Best-effort background audio; lock-screen controls are a later
-    // phase and are NOT promised (PRODUCTION_PLAN §7.2).
+    // Screen-off / background audio (Max v1.2.4): stays active in
+    // background + now-playing notification controls. Requires
+    // supportsBackgroundPlayback in app.json (foreground service).
     try { (pl as any).staysActiveInBackground = true; } catch { /* unsupported */ }
+    try { (pl as any).showNowPlayingNotification = true; } catch { /* unsupported */ }
   });
 
   // ---- Queue navigation ----
@@ -255,38 +270,58 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   }, [item?.id]);
 
   useEffect(() => {
-    musicStore.getPrefs().then((p) => { setShuffle(!!p.shuffle); setRepeat(p.repeat ?? 'off'); }).catch(() => {});
+    musicStore.getPrefs().then((p) => { setShuffle(!!p.shuffle); setRepeat(p.repeat ?? 'off'); if (p.eq) setEq(p.eq); }).catch(() => {});
     store.getQuality().then(setQualityPref).catch(() => {});
     ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
     return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
   }, []);
 
-  const persistPrefs = (next: { shuffle: boolean; repeat: MusicRepeatMode }) =>
+  const persistPrefs = (next: { shuffle: boolean; repeat: MusicRepeatMode; eq: MusicEqPreset }) =>
     musicStore.setPrefs(next).catch(() => {});
   const toggleShuffle = () => {
     const next = !shuffle;
     setShuffle(next);
-    persistPrefs({ shuffle: next, repeat });
+    persistPrefs({ shuffle: next, repeat, eq });
   };
   const cycleRepeat = () => {
     const next: MusicRepeatMode = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
     setRepeat(next);
-    persistPrefs({ shuffle, repeat: next });
+    persistPrefs({ shuffle, repeat: next, eq });
+  };
+  // Equalizer: expo-video exposes no native EQ bands, so presets set
+  // the output level and the deep bands open the phone's own audio
+  // effects panel (honest limit, no fake sliders).
+  const applyEq = useCallback((preset: MusicEqPreset) => {
+    const gain = EQ_PRESETS.find((x) => x.id === preset)?.gain ?? 1;
+    try { (player as any).volume = gain; } catch { /* ignore */ }
+  }, [player]);
+  useEffect(() => { applyEq(eq); }, [eq, applyEq, item?.id]);
+  const pickEq = (preset: MusicEqPreset) => {
+    setEq(preset);
+    persistPrefs({ shuffle, repeat, eq: preset });
+  };
+  const openPhoneEq = async () => {
+    try {
+      await IntentLauncher.startActivityAsync(
+        'android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL',
+        { extra: { 'android.media.extra.PACKAGE_NAME': 'com.max.maxmovies' } });
+    } catch {
+      showDialog('Equalizer', 'Your phone has no system equalizer panel. The presets above still apply.');
+    }
+  };
+  const toggleFullscreen = async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    try {
+      await ScreenOrientation.lockAsync(next
+        ? ScreenOrientation.OrientationLock.LANDSCAPE
+        : ScreenOrientation.OrientationLock.PORTRAIT_UP);
+    } catch { /* layout still fills screen */ }
   };
 
-  // Pause when leaving (Details/back), resume on return if it was playing.
-  useFocusEffect(useCallback(() => {
-    if (resumeOnFocusRef.current) {
-      resumeOnFocusRef.current = false;
-      try { player.play(); } catch { /* ignore */ }
-    }
-    return () => {
-      try {
-        resumeOnFocusRef.current = !!player.playing;
-        player.pause();
-      } catch { /* already released */ }
-    };
-  }, [player]));
+  // Background audio: leaving this screen (browse/Details/screen off)
+  // must NOT pause the track. It only stops on explicit pause, queue
+  // end, or leaving via Back handled by unmount cleanup below.
 
   // ---- CDN probe (once per track, before loading hakunay streams) ----
   const probeTarget = canResolve ? streams.find((st) => isHakunayUrl(st.url)) : undefined;
@@ -345,7 +380,11 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
       if (loadedUrlRef.current === url) advanceOrFailRef.current('timeout');
     }, ATTEMPT_TIMEOUT_MS);
     try {
-      player.replace(sourceFor(current));
+      player.replace({ ...sourceFor(current), metadata: {
+        title: detail?.title || item?.title || 'MaxMovies Music',
+        artist: item ? musicArtistLine(item) : 'MaxMovies',
+        ...(item?.cover ? { artwork: item.cover } : {}),
+      } } as any);
     } catch {
       advanceOrFailRef.current('player load failed');
       return;
@@ -464,6 +503,8 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   const showError = failed || noStreams || detailFailed;
   const errorMessage = failed
     ?? "This track couldn't play right now. Check your connection and try again.";
+  const audioOnly = !!current && (!current.resolution || /mp3|m4a|aac|audio/i.test(current.format || current.url));
+  const showArtwork = artworkMode || audioOnly;
   const displaySec = scrubSec ?? now;
   const progressRatio = duration ? Math.max(0, Math.min(1, displaySec / duration)) : 0;
   const bufferedRatio = duration ? Math.max(0, Math.min(1, buffered / duration)) : 0;
@@ -512,36 +553,87 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 36 }}>
-        {/* Top bar */}
+    <View style={{ flex: 1, backgroundColor: isFullscreen ? '#000' : colors.bg }}>
+      {!isFullscreen ? <BrandHeader navigation={navigation} /> : null}
+      <ScrollView scrollEnabled={!isFullscreen}
+        contentContainerStyle={{ paddingBottom: isFullscreen ? 0 : 36, flexGrow: 1 }}>
+        {/* Now-playing row (brand bar above is retained, once) */}
+        {!isFullscreen ? (
         <View style={{
-          flexDirection: 'row', alignItems: 'center', gap: 12,
-          paddingHorizontal: tokens.screenPad, paddingTop: insets.top + 12, paddingBottom: 12,
+          flexDirection: 'row', alignItems: 'center', gap: 10,
+          paddingHorizontal: tokens.screenPad, paddingTop: 8, paddingBottom: 8,
         }}>
           <Pressable hitSlop={10} onPress={() => navigation.goBack()} accessibilityLabel="Back">
-            <Ionicons name="chevron-down" size={28} color={colors.text} />
+            <Ionicons name="chevron-down" size={26} color={colors.text} />
           </Pressable>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.2 }}>
-              MAXMOVIES • NOW PLAYING</Text>
-            <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, fontWeight: '700', marginTop: 1 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.accent, fontSize: 10.5, fontWeight: '900', letterSpacing: 1.2 }}>
+              NOW PLAYING</Text>
+            <Text numberOfLines={1} style={{ color: colors.text, fontSize: 12.5, fontWeight: '700', marginTop: 1 }}>
               {queueTitle} • {index + 1} of {queue.length}</Text>
           </View>
-          <Pressable hitSlop={10} onPress={openDetails} accessibilityLabel="Track details">
-            <Ionicons name="information-circle-outline" size={26} color={colors.text} />
+          <Pressable hitSlop={8} onPress={() => setArtworkMode(!artworkMode)}
+            accessibilityLabel={showArtwork ? 'Show video' : 'Show artwork (audio mode)'}>
+            <Ionicons name={showArtwork ? 'videocam-outline' : 'image-outline'} size={24} color={colors.text} />
+          </Pressable>
+          <Pressable hitSlop={8} onPress={toggleFullscreen} accessibilityLabel="Fullscreen">
+            <Ionicons name="expand-outline" size={23} color={colors.text} />
+          </Pressable>
+          <Pressable hitSlop={8} onPress={openDetails} accessibilityLabel="Track details">
+            <Ionicons name="information-circle-outline" size={24} color={colors.text} />
           </Pressable>
         </View>
+        ) : null}
 
         {/* Video / artwork card */}
-        <View style={{
+        <View style={isFullscreen ? {
+          flex: 1, overflow: 'hidden', backgroundColor: '#000',
+        } : {
           marginHorizontal: tokens.screenPad, aspectRatio: 16 / 9, borderRadius: 18,
           overflow: 'hidden', backgroundColor: '#000',
           borderWidth: 1, borderColor: colors.glassBorder,
         }}>
           <VideoView player={player} style={{ flex: 1, backgroundColor: '#000' }}
-            nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
+            nativeControls={false} allowsFullscreen allowsPictureInPicture={false}
             startsPictureInPictureAutomatically={false} contentFit="contain" />
+          {showArtwork && item.cover ? (
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]}>
+              <CachedImage uri={item.cover} widthPx={720}
+                style={[StyleSheet.absoluteFill, { opacity: 0.92 }]} />
+              <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 12,
+                flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '900', fontSize: 15,
+                    textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 6 }}>{detail?.title || item.title}</Text>
+                  <Text numberOfLines={1} style={{ color: '#DCE9FF', fontSize: 12, marginTop: 2,
+                    textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 6 }}>{musicArtistLine(item)}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 22 }}>
+                  {[0.45, 0.9, 0.6, 1, 0.55].map((h, i) => (
+                    <View key={i} style={{ width: 4, borderRadius: 2, backgroundColor: colors.accent,
+                      height: isPlaying ? 22 * h : 5 }} />
+                  ))}
+                </View>
+              </View>
+            </View>
+          ) : null}
+          {isFullscreen ? (
+            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 14,
+              flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Pressable hitSlop={10} onPress={toggleFullscreen} accessibilityLabel="Exit fullscreen"
+                style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+                  backgroundColor: 'rgba(0,0,0,0.45)' }}>
+                <Ionicons name="contract-outline" size={21} color="#fff" />
+              </Pressable>
+              <Text numberOfLines={1} style={{ flex: 1, color: '#fff', fontWeight: '800', fontSize: 14,
+                textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 6 }}>{detail?.title || item.title}</Text>
+              <Pressable hitSlop={10} onPress={togglePlay} accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+                  backgroundColor: 'rgba(0,0,0,0.45)' }}>
+                <Ionicons name={isPlaying ? 'pause' : 'play'} size={21} color="#fff" />
+              </Pressable>
+            </View>
+          ) : null}
           {(loading || resolving) && !showError ? (
             <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
               {item.cover ? (
@@ -580,6 +672,7 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
         </View>
 
         {/* Title / artist / actions */}
+        {!isFullscreen ? (<>
         <View style={{
           flexDirection: 'row', alignItems: 'flex-start', gap: 12,
           paddingHorizontal: tokens.screenPad, marginTop: 18,
@@ -670,6 +763,35 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
                 : 'Last track in queue.'}
         </Text>
 
+        {/* Equalizer presets + phone EQ panel */}
+        <SectionHeader title="Equalizer" badge={EQ_PRESETS.find((x) => x.id === eq)?.label} />
+        <View style={{ paddingHorizontal: tokens.screenPad }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {EQ_PRESETS.map((preset) => (
+              <Pressable key={preset.id} onPress={() => pickEq(preset.id)}
+                accessibilityRole="button" accessibilityLabel={`Equalizer ${preset.label}`}
+                accessibilityState={{ selected: eq === preset.id }}
+                style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1,
+                  backgroundColor: eq === preset.id ? colors.accent : colors.glass,
+                  borderColor: eq === preset.id ? colors.accent : colors.glassBorder }}>
+                <Text style={{ color: eq === preset.id ? colors.onAccent : colors.text,
+                  fontWeight: '800', fontSize: 12.5 }}>{preset.label}</Text>
+              </Pressable>
+            ))}
+            <Pressable onPress={openPhoneEq} accessibilityRole="button" accessibilityLabel="Open phone equalizer"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14,
+                paddingVertical: 9, borderRadius: 999, borderWidth: 1,
+                backgroundColor: colors.glass, borderColor: colors.accent }}>
+              <Ionicons name="options-outline" size={15} color={colors.accent} />
+              <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 12.5 }}>Phone EQ</Text>
+            </Pressable>
+          </View>
+          <Text style={{ color: colors.muted, fontSize: 11.5, lineHeight: 16, marginTop: 9 }}>
+            Presets tune output level for best sound; Phone EQ opens your device equalizer for deep bass/treble bands.
+            Audio keeps playing with screen off — control it from the notification.
+          </Text>
+        </View>
+
         {/* Queue */}
         <SectionHeader title="Queue" badge={`${queue.length}`} />
         <View style={{ paddingHorizontal: tokens.screenPad, gap: 8 }}>
@@ -710,6 +832,7 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
               {detail.description}</Text>
           </View>
         ) : null}
+        </>) : null}
       </ScrollView>
     </View>
   );

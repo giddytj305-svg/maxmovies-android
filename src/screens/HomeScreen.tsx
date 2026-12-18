@@ -27,6 +27,7 @@ import type { HomeData, ProgressEntry, Title } from '../types';
 const SHORTCUTS = [
   { label: 'Movies', icon: 'film', route: 'Catalog', params: { kind: 'movies' } },
   { label: 'Series', icon: 'tv', route: 'Catalog', params: { kind: 'series' } },
+  { label: 'Novels', icon: 'book', route: 'Novels' },
   { label: 'Live TV', icon: 'radio', route: 'LiveTV' },
   { label: 'Sports', icon: 'football', route: 'Sports' },
 ] as const;
@@ -35,7 +36,6 @@ const MORE_SHORTCUTS = [
   { label: 'Categories', icon: 'albums', route: 'Categories' },
   { label: 'Drama', icon: 'phone-portrait', route: 'Drama' },
   { label: 'Music', icon: 'musical-notes', route: 'Music' },
-  { label: 'Novels', icon: 'book', route: 'Novels' },
   { label: 'News', icon: 'newspaper', route: 'News' },
 ] as const;
 

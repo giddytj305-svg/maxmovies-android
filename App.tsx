@@ -178,12 +178,10 @@ function Root() {
         <Stack.Screen name="Details" component={DetailsScreen} />
         <Stack.Screen name="Player" component={PlayerScreen} />
         <Stack.Screen name="CastProfile" component={CastProfileScreen} />
-        <Stack.Screen name="SectionList" component={SectionListScreen}
-          options={({ route }: any) => ({ headerShown: true, title: route.params.sectionTitle })} />
+        <Stack.Screen name="SectionList" component={SectionListScreen} />
         <Stack.Screen name="Hollywood" component={HollywoodScreen} />
         <Stack.Screen name="Categories" component={CategoriesScreen} />
-        <Stack.Screen name="Catalog" component={CatalogScreen}
-          options={({ route }: any) => ({ headerShown: true, title: route.params.kind === 'trending' ? 'Trending' : route.params.kind === 'series' ? 'Series' : 'Movies' })} />
+        <Stack.Screen name="Catalog" component={CatalogScreen} />
         <Stack.Screen name="Search" component={SearchScreen} />
         <Stack.Screen name="LiveTV" component={LiveTVScreen} />
         <Stack.Screen name="LivePlayer" component={LivePlayerScreen} />

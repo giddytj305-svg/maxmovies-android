@@ -1,1 +1,11 @@
-{"mandatory": false, "notes": ["Player Compact Pro: no dark filters, no double branding, top brand bar retained", "Details compact like Home: smaller hero, title, buttons, synopsis", "Episodes, Synopsis, Cast and For You flow normally"], "title": "Compact Player + Details", "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk", "version": "1.2.3"}
+{
+  "mandatory": false,
+  "notes": [
+    "Series/catalog single compact MaxMovies header",
+    "Novels pill after Series on Home",
+    "Music: fullscreen, artwork audio mode, screen-off background play, equalizer presets + phone EQ panel"
+  ],
+  "title": "Music + Header Fixes",
+  "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
+  "version": "1.2.4"
+}

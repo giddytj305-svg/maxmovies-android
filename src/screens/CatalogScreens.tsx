@@ -138,11 +138,13 @@ export function SectionListScreen({ route, navigation }: any) {
   const home = useQuery({ queryKey: ['home'], queryFn: homeService.home });
   const section = (home.data?.sections ?? []).find((s) => s.title === route.params.sectionTitle);
   const items = (home.data?.sections ?? []).filter((s) => s.title === route.params.sectionTitle).flatMap((s) => s.items ?? []);
-  if (home.isLoading) return <View style={{ flex: 1, backgroundColor: colors.bg }}><SkeletonGrid cardWidth={cardWidth} /></View>;
-  if (!items.length) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
+  const header = <ScreenHeader title={route.params.sectionTitle} subtitle="From the MaxMovies catalogue" navigation={navigation} showBack />;
+  if (home.isLoading) return <View style={{ flex: 1, backgroundColor: colors.bg }}>{header}<SkeletonGrid cardWidth={cardWidth} /></View>;
+  if (!items.length) return <View style={{ flex: 1, backgroundColor: colors.bg }}>{header}
     <EmptyState message="This section is empty right now." /></View>;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      {header}
       {section?.comingSoon ? (
         <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 12, paddingHorizontal: tokens.screenPad, paddingTop: 12 }}>
           COMING SOON
