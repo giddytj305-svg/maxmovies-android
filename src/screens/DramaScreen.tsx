@@ -41,6 +41,7 @@ import { startDirectDownload, startDownload, startDramaDownload } from '../stora
 import { store } from '../storage/store';
 import { shareDrama } from '../shareTitle';
 import { useTheme } from '../context/ThemeContext';
+import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
 import type { StreamSource } from '../types';
 
 type FeedTab = 'forYou' | 'following';
@@ -117,6 +118,9 @@ export default function DramaScreen({ navigation, route }: any) {
   });
   const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [catalogueError, setCatalogueError] = useState<string | null>(null);
+  const online = useOnline();
+  const onlineRef = useRef<boolean | null>(null);
+  onlineRef.current = online;
   const [hasMore, setHasMore] = useState(false);
   const [followingList, setFollowingList] = useState<DramaSeries[]>([]);
   // Snapshot shown in the Following feed; refreshed on tab entry so
@@ -246,6 +250,11 @@ export default function DramaScreen({ navigation, route }: any) {
     const controller = new AbortController();
     catalogueAbortRef.current = controller;
     setCatalogueLoading(true);
+    cacheGet<any[]>('dramaCatalogue').then((items) => {
+      if (items?.length && !controller.signal.aborted) {
+        setCatalogue((prev) => (prev.length ? prev : mergePreservingOrder(prev, items as any)));
+      }
+    }).catch(() => {});
     try {
       const result = await fetchDramaCatalogue({
         signal: controller.signal,
@@ -259,6 +268,7 @@ export default function DramaScreen({ navigation, route }: any) {
       pagingStateRef.current = result.state;
       setHasMore(result.hasMore);
       setCatalogueError(result.error ?? null);
+      if (result.items?.length) cacheSet('dramaCatalogue', result.items.slice(0, 40));
     } catch (error) {
       if (!controller.signal.aborted) {
         setCatalogueError(
@@ -550,7 +560,10 @@ export default function DramaScreen({ navigation, route }: any) {
   const episodeFailed = useCallback((message: string) => {
     if (watchdogRef.current) clearTimeout(watchdogRef.current);
     setLoadState('error');
-    setLoadError(message);
+    setLoadError(onlineRef.current === false
+      ? 'No internet connection. This episode will retry automatically when you reconnect.'
+      : message);
+    if (onlineRef.current === false) { setIsPlaying(false); return; } // stay put offline, no skip loop
     setIsPlaying(false);
     const live = liveRef.current;
     const hasNext = live.activeIndex + 1 < live.list.length;
@@ -905,6 +918,11 @@ export default function DramaScreen({ navigation, route }: any) {
     setLoadState('resolving');
     setRetryTick((t) => t + 1);
   }, [cancelAutoSkip]);
+
+  useReconnect(online, () => {
+    if (!catalogue.length || catalogueError) loadCatalogue();
+    if (loadState === 'error') retryActive();
+  });
 
   /* ---------------- Page actions ---------------- */
 

@@ -19,7 +19,7 @@ import { movieService } from '../api/movieService';
 import { startDownload } from '../storage/downloads';
 import { useTheme } from '../context/ThemeContext';
 import {
-  ErrorState, EmptyState, SectionHeader, ScreenHeader,
+  EmptyState, OfflineBanner, SectionHeader, ScreenHeader,
   Chip, RatingBadge, PressableScale, Skeleton,
 } from '../components/ui';
 import { tokens } from '../theme';
@@ -28,6 +28,7 @@ import {
   musicArtistLine, musicMetaLine,
 } from '../music';
 import type { MusicItem } from '../types';
+import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
 
 export default function MusicScreen({ navigation }: any) {
   const { colors } = useTheme();
@@ -38,6 +39,9 @@ export default function MusicScreen({ navigation }: any) {
   const [favorites, setFavorites] = useState<MusicItem[]>([]);
   const [recent, setRecent] = useState<MusicItem[]>([]);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const online = useOnline();
+  const [cachedItems, setCachedItems] = useState<MusicItem[]>([]);
+  React.useEffect(() => { cacheGet<MusicItem[]>('musicHome').then((d) => { if (d?.length) setCachedItems(d); }); }, []);
 
   // Debounced search; empty search falls back to the active genre chip.
   React.useEffect(() => {
@@ -62,14 +66,21 @@ export default function MusicScreen({ navigation }: any) {
     getNextPageParam: (last, pages) => (last.length ? pages.length + 1 : undefined),
   });
   // Provider pages can repeat items; dedupe so grid keys + queue stay sane.
+  React.useEffect(() => {
+    const first = q.data?.pages?.[0];
+    if (first?.length && !searching && genre === DEFAULT_MUSIC_GENRE) cacheSet('musicHome', first.slice(0, 30));
+  }, [q.data, searching, genre]);
+  useReconnect(online, () => q.refetch());
   const items = useMemo(() => {
     const seen = new Set<string>();
-    return (q.data?.pages ?? []).flat().filter((m) => {
+    const live = (q.data?.pages ?? []).flat();
+    const source = live.length ? live : (!searching && genre === DEFAULT_MUSIC_GENRE ? cachedItems : []);
+    return source.filter((m) => {
       if (seen.has(m.id)) return false;
       seen.add(m.id);
       return true;
     });
-  }, [q.data]);
+  }, [q.data, cachedItems, searching, genre]);
 
   const playFrom = (queue: MusicItem[], index: number) => {
     if (!queue.length) return;
@@ -262,8 +273,10 @@ export default function MusicScreen({ navigation }: any) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         {header}
-        <ErrorState message="Music couldn't load right now. Check your connection and try again."
-          onRetry={() => q.refetch()} />
+        <OfflineBanner onRetry={() => q.refetch()}
+          message={online === false
+            ? 'No internet connection. Favorites and recently played above still open; new tracks need internet.'
+            : "Music couldn't load right now. Tap Retry."} />
       </View>
     );
   }
@@ -275,7 +288,9 @@ export default function MusicScreen({ navigation }: any) {
         keyExtractor={(i) => i.id}
         numColumns={2}
         columnWrapperStyle={{ gap: tokens.railGap, paddingHorizontal: tokens.screenPad }}
-        ListHeaderComponent={header}
+        ListHeaderComponent={<>{header}{online === false ? (
+          <OfflineBanner message="No internet connection. Showing saved tracks." />
+        ) : null}</>}
         renderItem={gridCard}
         onEndReached={() => { if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage(); }}
         onEndReachedThreshold={0.6}

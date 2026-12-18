@@ -12,7 +12,8 @@ import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
 import { fetchSubtitleText, isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
 import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdnPools, type CdnProbeOutcome } from '../api/cdnProbe';
 import { useTheme } from '../context/ThemeContext';
-import { ErrorState, Loading, PosterCard, SectionHeader } from '../components/ui';
+import { Loading, OfflineBanner, PosterCard, SectionHeader } from '../components/ui';
+import { useOnline, useReconnect } from '../offline';
 import { movieService } from '../api/movieService';
 import { markDownloadWatched, startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
@@ -138,6 +139,10 @@ export default function PlayerScreen({ route, navigation }: any) {
   const [buffered, setBuffered] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const online = useOnline();
+  const onlineRef = useRef<boolean | null>(null);
+  onlineRef.current = online;
+  const [offlinePaused, setOfflinePaused] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<string[]>([]);
   const [probe, setProbe] = useState<CdnProbeOutcome | null>(null);
@@ -317,6 +322,14 @@ export default function PlayerScreen({ route, navigation }: any) {
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const advanceOrFail = useCallback((error: any) => {
     if (watchdogRef.current) { clearTimeout(watchdogRef.current); watchdogRef.current = null; }
+    // Offline mid-stream: pause in place, keep position, small banner.
+    // Never burn source attempts or replace the page (v1.1.7).
+    if (onlineRef.current === false && !p.localUri) {
+      pendingSeekRef.current = positionRef.current;
+      setStatusText(null); setOfflinePaused(true);
+      try { player.pause(); } catch { /* already paused */ }
+      return;
+    }
     const list = streamsRef.current;
     const currentStream = list[sourceIdxRef.current];
     const status = httpStatusOf(error);
@@ -537,11 +550,16 @@ export default function PlayerScreen({ route, navigation }: any) {
   const bufferedRatio = duration ? Math.max(0, Math.min(1, buffered / duration)) : 0;
   const subtitles = direct?.subtitles.length ? direct.subtitles : (playback.data?.subtitles ?? []);
   const retryAll = () => {
+    pendingSeekRef.current = positionRef.current; // resume where it stopped
+    setOfflinePaused(false);
     setFailed(null); setAttempts([]); triedRef.current.clear(); loadedUrlRef.current = null;
     probeKeyRef.current = null; setProbe(null); setProbeDone(false);
     setSourceIdx(0); setBoundaryKey((k) => k + 1); setReloadTick((k) => k + 1);
     playback.refetch(); directQuery.refetch();
   };
+  useReconnect(online, () => {
+    if (!p.localUri && (failed || offlinePaused || !streams.length)) retryAll();
+  });
   // Browser isolation test URLs are saved into the diagnostics record
   // (Settings > Diagnostics) — never shown in the normal player UI.
   const pickTestStream = (pool: 'play' | 'download') => {
@@ -571,21 +589,12 @@ export default function PlayerScreen({ route, navigation }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [failed, noStreams]);
 
-  if (needsResolve && (!resolutionReady || (!probeDone && streams.length)
+  if (online !== false && needsResolve && (!resolutionReady || (!probeDone && streams.length)
       || (playback.isLoading && !direct?.streams.length))) return (
     <View style={{ flex: 1, backgroundColor: '#000' }}><Loading /></View>);
-  if (!streams.length || failed) return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      {isLive ? (
-        <Pressable hitSlop={10} onPress={() => navigation.goBack()}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingTop: insets.top + 12 }}>
-          <Ionicons name="arrow-back" size={22} color={colors.text} />
-          <Text style={{ color: colors.text, fontWeight: '700' }}>Back</Text>
-        </Pressable>
-      ) : null}
-      <ErrorState message={failed ?? "This title couldn't play right now. Check your connection and try again."}
-        onRetry={retryAll} />
-    </View>);
+  // Failure is isolated to the video area below — page, title and
+  // episodes stay visible with a small banner + Retry (v1.1.7).
+  const streamFailed = !streams.length || !!failed;
 
   const menuButton = (icon: string, label: string, target: Exclude<Menu, null>) => (
     <Pressable hitSlop={8} onPress={() => { setMenu(menu === target ? null : target); setControlsVisible(true); }}
@@ -635,6 +644,22 @@ export default function PlayerScreen({ route, navigation }: any) {
           nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
           startsPictureInPictureAutomatically={false} contentFit={isFullscreen && fitMode==='fill' ? 'cover' : 'contain'} />
       </PlayerErrorBoundary>
+      {(streamFailed || offlinePaused || (online === false && !p.localUri)) ? (
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 10 }}>
+          <Pressable hitSlop={10} onPress={() => navigation.goBack()}
+            style={{ position: 'absolute', left: 12, top: -150, flexDirection: 'row', alignItems: 'center', gap: 6,
+              paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.55)' }}>
+            <Ionicons name="arrow-back" size={18} color="#fff" />
+            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12.5 }}>Back</Text>
+          </Pressable>
+          {(p.cover || detail?.cover) ? null : null}
+          <OfflineBanner style={{ marginHorizontal: 0, marginTop: 0 }}
+            onRetry={online === false ? undefined : retryAll}
+            message={online === false
+              ? 'No internet connection. Playback is paused here and will retry automatically when you reconnect.'
+              : (failed ?? "This title couldn't play right now. Tap Retry to try again.")} />
+        </View>
+      ) : null}
 
       {/* tap layer toggles controls */}
       <Pressable style={StyleSheet.absoluteFill}
@@ -664,7 +689,7 @@ export default function PlayerScreen({ route, navigation }: any) {
             <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700', marginTop: 2 }}>Unlock</Text>
           </Pressable>
         ) : null
-      ) : controlsVisible ? (
+      ) : controlsVisible && !streamFailed ? (
         <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           {/* top bar */}
           <View style={[styles.topBar, { paddingTop: isFullscreen ? 20 : 10, paddingBottom: isFullscreen ? 26 : 14 }]}>

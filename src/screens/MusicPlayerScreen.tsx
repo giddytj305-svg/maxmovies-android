@@ -31,7 +31,8 @@ import {
 import { startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
 import { useTheme } from '../context/ThemeContext';
-import { ErrorState, SectionHeader } from '../components/ui';
+import { ErrorState, OfflineBanner, SectionHeader } from '../components/ui';
+import { useOnline, useReconnect } from '../offline';
 import { tokens } from '../theme';
 import {
   musicStore, musicArtistLine, musicMetaLine, type MusicRepeatMode,
@@ -89,6 +90,9 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
+  const online = useOnline();
+  const onlineRef = useRef<boolean | null>(null);
+  onlineRef.current = online;
   const [ended, setEnded] = useState(false);
   const [probe, setProbe] = useState<CdnProbeOutcome | null>(null);
   const [probeDone, setProbeDone] = useState(false);
@@ -305,6 +309,11 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
   // ---- Source failover (capped, manual retry only — no loops) ----
   const advanceOrFail = useCallback((_error: any) => {
     if (watchdogRef.current) { clearTimeout(watchdogRef.current); watchdogRef.current = null; }
+    if (onlineRef.current === false) { // stay on this track, banner shows, auto-retry on reconnect
+      setLoading(false);
+      setFailed('No internet connection. This track will retry automatically when you reconnect.');
+      return;
+    }
     const list = streamsRef.current;
     const next = triedRef.current.size < MAX_SOURCE_ATTEMPTS
       ? list.findIndex((st, i) => i !== sourceIdxRef.current && !triedRef.current.has(st.url))
@@ -413,6 +422,7 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
     playback.refetch();
   };
 
+  useReconnect(online, () => { if (failed) retryAll(); });
   const seekTo = useCallback((target: number) => {
     try {
       const clamped = Math.max(0, durationRef.current ? Math.min(target, durationRef.current) : target);

@@ -33,7 +33,9 @@ import type { RootStackParamList } from './src/navigation';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
 const navigationRef = createNavigationContainerRef<any>();
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 5 * 60 * 1000 } } });
+// offlineFirst: queries fail fast offline instead of pausing forever,
+// so screens can show cached content + a small banner (v1.1.7).
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 5 * 60 * 1000, networkMode: 'offlineFirst' } } });
 
 function Tabs() {
   const { colors } = useTheme();

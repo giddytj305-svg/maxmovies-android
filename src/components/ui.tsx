@@ -41,6 +41,31 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
     </View>
   </View>;
 }
+/** Small inline offline banner — never replaces the page. */
+export function OfflineBanner({ message, onRetry, style }: {
+  message?: string; onRetry?: () => void; style?: any;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={[{
+      flexDirection: 'row', alignItems: 'center', gap: 9,
+      marginHorizontal: 12, marginTop: 10, paddingHorizontal: 12, paddingVertical: 9,
+      borderRadius: 14, borderWidth: 1,
+      backgroundColor: colors.glass, borderColor: colors.glassBorder,
+    }, style]}>
+      <Ionicons name="cloud-offline-outline" size={19} color={colors.muted} />
+      <Text style={{ color: colors.text, flex: 1, fontSize: 12.5, lineHeight: 17, fontWeight: '600' }}>
+        {message ?? 'No internet connection. Showing what is saved on this phone.'}
+      </Text>
+      {onRetry ? (
+        <PressableScale onPress={onRetry} hitSlop={8}
+          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.accent }}>
+          <Text style={{ color: colors.onAccent, fontWeight: '800', fontSize: 12 }}>Retry</Text>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+}
 export function EmptyState({ message, icon = 'film-outline', actionLabel, onAction }: {
   message: string; icon?: string; actionLabel?: string; onAction?: () => void;
 }) {

@@ -14,11 +14,12 @@ import { newsService } from '../api/newsService';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
 import {
-  PosterCard, SectionHeader, ErrorState, Skeleton, SkeletonRow, ProfileAvatarButton,
+  PosterCard, SectionHeader, OfflineBanner, Skeleton, SkeletonRow, ProfileAvatarButton,
   NotificationBellButton, Chip, Rail, ContinueWatchingCard, RatingBadge, PressableScale,
 } from '../components/ui';
 import { store } from '../storage/store';
-import type { ProgressEntry, Title } from '../types';
+import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
+import type { HomeData, ProgressEntry, Title } from '../types';
 
 const SHORTCUTS = [
   { label: 'Movies', icon: 'film', route: 'Catalog', params: { kind: 'movies' } },
@@ -45,7 +46,7 @@ function cleanGenre(raw?: string): string {
  *  (0.75x), poster underneath as instant fallback. Only the active
  *  hero mounts/plays; pauses when Home loses focus or hero scrolls
  *  offscreen. No dark cover over the artwork. */
-function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
+function HeroTrailer({ hero, active, online }: { hero: Title; active: boolean; online: boolean | null }) {
   const [url, setUrl] = useState<string>(hero.trailer || trailerCache.get(hero.id) || '');
   const [ready, setReady] = useState(false);
   const fade = useRef(new Animated.Value(0)).current;
@@ -54,7 +55,7 @@ function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
     try { pl.loop = true; pl.muted = true; (pl as any).playbackRate = 0.75; } catch { /* older build */ }
   });
   useEffect(() => {
-    if (!active || url) return;
+    if (!active || url || online === false) return; // offline: poster only, never crash Home
     let alive = true;
     movieService.detail(hero.id).then((d) => {
       const t = d?.trailerUrl || '';
@@ -62,17 +63,17 @@ function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
       if (alive && t) setUrl(t);
     }).catch(() => {});
     return () => { alive = false; };
-  }, [active, hero.id, url]);
+  }, [active, hero.id, url, online]);
   useEffect(() => {
     const sub = player.addListener('statusChange', (e: any) => {
       if (e?.status === 'readyToPlay') { setReady(true); Animated.timing(fade, { toValue: 1, duration: 1000, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }
-      if (e?.status === 'error') setReady(false);
+      if (e?.status === 'error') { setReady(false); fade.setValue(0); try { player.pause(); } catch { /* poster stays */ } }
     });
     return () => sub.remove();
   }, [player, fade]);
   useEffect(() => {
     try {
-      if (active && url) {
+      if (active && url && online !== false) {
         if (loadedRef.current !== url) {
           loadedRef.current = url; setReady(false); fade.setValue(0);
           player.replace({ uri: url });
@@ -84,7 +85,7 @@ function HeroTrailer({ hero, active }: { hero: Title; active: boolean }) {
         player.pause();
       }
     } catch { /* poster fallback stays */ }
-  }, [active, url, player, fade]);
+  }, [active, url, player, fade, online]);
   useEffect(() => () => { try { player.pause(); } catch { /* gone */ } }, [player]);
   if (!url) return null;
   return (
@@ -141,6 +142,13 @@ export default function HomeScreen({ navigation }: any) {
     store.getMyList().then((l) => setMyListIds(new Set(l.map((x) => x.id))));
   }, []));
 
+  const online = useOnline();
+  const [cachedHome, setCachedHome] = useState<HomeData | null>(null);
+  const [cachedTrending, setCachedTrending] = useState<Title[] | null>(null);
+  useEffect(() => {
+    cacheGet<HomeData>('home').then((d) => { if (d) setCachedHome(d); });
+    cacheGet<Title[]>('trending').then((d) => { if (d) setCachedTrending(d); });
+  }, []);
   const home = useQuery({ queryKey: ['home'], queryFn: homeService.home });
   const trending = useQuery({ queryKey: ['trending', 1], queryFn: () => movieService.trending(1, 20) });
   // Bundled catalogue merged with server channels (Kenya first); the Live
@@ -151,7 +159,11 @@ export default function HomeScreen({ navigation }: any) {
   const novels = useQuery({ queryKey: ['novelsHome'], queryFn: () => novelsService.search('love') });
   const news = useQuery({ queryKey: ['news'], queryFn: newsService.list });
 
-  const heroes = (home.data?.hero ?? []).slice(0, 8);
+  useEffect(() => { if (home.data) cacheSet('home', home.data); }, [home.data]);
+  useEffect(() => { if (trending.data?.length) cacheSet('trending', trending.data); }, [trending.data]);
+  const homeData = home.data ?? cachedHome;
+  const trendingData = trending.data?.length ? trending.data : (cachedTrending ?? []);
+  const heroes = (homeData?.hero ?? []).slice(0, 8);
 
   // Website hero is one featured title, not a fast pager: hold 10s,
   // crossfade backdrop 900ms with a slow zoom, content rises gently.
@@ -183,12 +195,13 @@ export default function HomeScreen({ navigation }: any) {
       return next;
     });
   };
+  useReconnect(online, () => { home.refetch(); trending.refetch(); live.refetch(); sports.refetch(); music.refetch(); novels.refetch(); news.refetch(); });
   const refreshing = home.isRefetching;
   const onRefresh = () => { home.refetch(); trending.refetch(); live.refetch(); sports.refetch(); music.refetch(); novels.refetch(); news.refetch(); };
 
-  if (home.isLoading) return <HomeSkeleton />;
-  if (home.isError) return <View style={{ flex: 1, backgroundColor: colors.bg }}>
-    <ErrorState message="Could not load MaxMovies. Check your connection and try again." onRetry={() => home.refetch()} /></View>;
+  if (home.isLoading && !homeData) return <HomeSkeleton />;
+  const showOfflineBanner = online === false || (home.isError && !!homeData);
+  const noDataYet = !homeData;
 
   const hero = heroes[Math.min(heroIndex, heroes.length - 1)];
   const prevHero = prevHeroIndex != null ? heroes[prevHeroIndex] : null;
@@ -197,7 +210,7 @@ export default function HomeScreen({ navigation }: any) {
       {prevHero ? <Image source={{ uri: prevHero.backdrop || prevHero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       <Animated.View style={[StyleSheet.absoluteFill, { opacity: heroFade, transform: [{ scale: heroZoom }] }]}>
         <Image source={{ uri: hero.backdrop || hero.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-        <HeroTrailer hero={hero} active={isFocused && heroVisible} />
+        <HeroTrailer hero={hero} active={isFocused && heroVisible} online={online} />
       </Animated.View>
       <RatingBadge rating={hero.rating} style={{ position: 'absolute', top: 12, left: PAD }} />
       {heroes.length > 1 ? (
@@ -257,6 +270,28 @@ export default function HomeScreen({ navigation }: any) {
       </View>
 
       {renderHero()}
+      {showOfflineBanner ? (
+        <OfflineBanner onRetry={() => home.refetch()}
+          message={online === false
+            ? 'No internet connection. Showing saved titles — trailers and streams need internet.'
+            : 'Could not refresh. Showing saved titles.'} />
+      ) : null}
+      {noDataYet ? (
+        <View style={{ marginHorizontal: PAD, marginTop: 12, padding: 16, borderRadius: 18, borderWidth: 1,
+          borderColor: colors.glassBorder, backgroundColor: colors.surface, alignItems: 'center' }}>
+          <Ionicons name="cloud-offline-outline" size={34} color={colors.muted} />
+          <Text style={{ color: colors.text, fontWeight: '800', marginTop: 8, textAlign: 'center' }}>
+            {online === false ? 'You are offline' : 'Titles could not load yet'}
+          </Text>
+          <Text style={{ color: colors.muted, marginTop: 4, textAlign: 'center', lineHeight: 18, fontSize: 12.5 }}>
+            Your downloads still play. Connect to the internet and MaxMovies will load automatically.
+          </Text>
+          <PressableScale onPress={() => { home.refetch(); trending.refetch(); }}
+            style={{ marginTop: 12, paddingHorizontal: 22, paddingVertical: 9, borderRadius: 999, backgroundColor: colors.accent }}>
+            <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry</Text>
+          </PressableScale>
+        </View>
+      ) : null}
 
       {/* Category shortcuts */}
       <SectionFrame>
@@ -284,8 +319,8 @@ export default function HomeScreen({ navigation }: any) {
       {/* Trending */}
       <SectionFrame>
       <SectionHeader title="Trending Now" onSeeAll={() => navigation.navigate('Catalog', { kind: 'trending' })} />
-      {trending.isLoading ? <SkeletonRow /> : trending.data?.length ? (
-        <FlatList horizontal data={trending.data} keyExtractor={(i) => i.id} showsHorizontalScrollIndicator={false}
+      {trending.isLoading && !trendingData.length ? <SkeletonRow /> : trendingData.length ? (
+        <FlatList horizontal data={trendingData} keyExtractor={(i) => i.id} showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: PAD, gap: GAP }}
           initialNumToRender={5} maxToRenderPerBatch={5} windowSize={5} removeClippedSubviews
           renderItem={({ item }) => <PosterCard item={item} width={cardW} onPress={() => openTitle(item)} />} />
@@ -293,7 +328,7 @@ export default function HomeScreen({ navigation }: any) {
       </SectionFrame>
 
       {/* API sections (server drama row excluded: Drama is footer-tab only) */}
-      {(home.data?.sections ?? [])
+      {(homeData?.sections ?? [])
         .filter((s) => s.items?.length && !/short\s*drama/i.test(s.title ?? ''))
         .slice(0, 12).map((section, idx) => (
         <Rail key={`${section.title}-${idx}`} title={section.title} items={section.items}

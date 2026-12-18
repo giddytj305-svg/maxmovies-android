@@ -12,9 +12,10 @@ import { liveTvStore, type RecentLiveChannel } from '../storage/liveTv';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
 import {
-  ScreenHeader, Chip, EmptyState, ErrorState, Loading, PressableScale, Skeleton,
+  ScreenHeader, Chip, EmptyState, ErrorState, Loading, OfflineBanner, PressableScale, Skeleton,
 } from '../components/ui';
 import type { LiveChannel, StreamSource } from '../types';
+import { useOnline, useReconnect } from '../offline';
 
 /** Ordered player sources for one channel: primary playlist first, then
  *  failover alternates. Any "|Header=value" suffix stays on the URL —
@@ -132,6 +133,7 @@ export function LiveTVScreen({ navigation }: any) {
   const [favourites, setFavourites] = useState<string[]>([]);
   const [recent, setRecent] = useState<RecentLiveChannel[]>([]);
   const loadGen = useRef(0);
+  const online = useOnline();
 
   const load = useCallback(async (force: boolean) => {
     const gen = loadGen.current + 1;
@@ -162,6 +164,7 @@ export function LiveTVScreen({ navigation }: any) {
   }, []);
 
   useEffect(() => { load(false); }, [load]);
+  useReconnect(online, () => load(true));
   // Favourites/recent can change in the player flow or another visit.
   useFocusEffect(useCallback(() => {
     liveTvStore.getFavourites().then(setFavourites).catch(() => {});
@@ -347,6 +350,7 @@ export function LiveTVScreen({ navigation }: any) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScreenHeader title="Live TV" subtitle={subtitle} navigation={navigation} />
+      {online === false ? <OfflineBanner message="No internet connection. Channels are listed, but live streams need internet." /> : null}
       <View style={{
         flexDirection: 'row', alignItems: 'center', gap: 9,
         marginHorizontal: tokens.screenPad, paddingHorizontal: 14, paddingVertical: 11,
