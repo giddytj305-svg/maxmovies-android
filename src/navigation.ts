@@ -20,6 +20,8 @@ export type RootStackParamList = {
     preferredQuality?: QualityPreference; downloadKind?: DownloadKind; downloadKey?: string;
   };
   SectionList: { sectionTitle: string };
+  Hollywood: undefined;
+  Categories: undefined;
   Catalog: { kind: 'movies' | 'series' | 'trending' };
   Search: undefined;
   LiveTV: undefined;

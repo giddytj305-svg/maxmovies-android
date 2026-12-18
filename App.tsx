@@ -13,6 +13,7 @@ import DetailsScreen from './src/screens/DetailsScreen';
 import PlayerScreen from './src/screens/PlayerScreen';
 import CastProfileScreen from './src/screens/CastProfileScreen';
 import { CatalogScreen, SectionListScreen, SearchScreen } from './src/screens/CatalogScreens';
+import { HollywoodScreen, CategoriesScreen } from './src/screens/CategoryScreens';
 import { SportsScreen, SportsMatchScreen } from './src/screens/SportsScreen';
 import { LiveTVScreen, LivePlayerScreen } from './src/screens/LiveTvScreen';
 import MusicScreen from './src/screens/MusicScreen';
@@ -177,6 +178,8 @@ function Root() {
         <Stack.Screen name="CastProfile" component={CastProfileScreen} />
         <Stack.Screen name="SectionList" component={SectionListScreen}
           options={({ route }: any) => ({ headerShown: true, title: route.params.sectionTitle })} />
+        <Stack.Screen name="Hollywood" component={HollywoodScreen} />
+        <Stack.Screen name="Categories" component={CategoriesScreen} />
         <Stack.Screen name="Catalog" component={CatalogScreen}
           options={({ route }: any) => ({ headerShown: true, title: route.params.kind === 'trending' ? 'Trending' : route.params.kind === 'series' ? 'Series' : 'Movies' })} />
         <Stack.Screen name="Search" component={SearchScreen} />

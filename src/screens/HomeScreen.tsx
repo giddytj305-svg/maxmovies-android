@@ -29,6 +29,8 @@ const SHORTCUTS = [
   { label: 'Sports', icon: 'football', route: 'Sports' },
 ] as const;
 const MORE_SHORTCUTS = [
+  { label: 'Hollywood', icon: 'film', route: 'Hollywood' },
+  { label: 'Categories', icon: 'albums', route: 'Categories' },
   { label: 'Drama', icon: 'phone-portrait', route: 'Drama' },
   { label: 'Music', icon: 'musical-notes', route: 'Music' },
   { label: 'Novels', icon: 'book', route: 'Novels' },
@@ -351,7 +353,9 @@ export default function HomeScreen({ navigation }: any) {
       {(homeData?.sections ?? [])
         .filter((s) => s.items?.length && !/short\s*drama/i.test(s.title ?? ''))
         .slice(0, 12).map((section, idx) => (
-        <Rail key={`${section.title}-${idx}`} title={section.title} items={section.items}
+        <Rail key={`${section.title}-${idx}`}
+          title={String(section.title ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim()}
+          items={section.items}
           badge={section.comingSoon ? 'COMING SOON' : undefined}
           onPressItem={openTitle}
           onSeeAll={() => navigation.navigate('SectionList', { sectionTitle: section.title })} />

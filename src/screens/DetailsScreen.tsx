@@ -245,14 +245,15 @@ export default function DetailsScreen({ route, navigation }: any) {
           ) : null}
         </View> : null}
 
-        {/* Genre | Quality | settings row */}
+        {/* Hollywood category | Quality | settings row. Hollywood opens
+            verified US movies & series (real API country data). */}
         <View style={[styles.metaRow, { borderTopColor: colors.border, borderBottomColor: colors.border }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
-            <Ionicons name="shield-checkmark-outline" size={19} color={colors.muted} />
-            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>
-              {genreLine.join(' • ') || (d.isSeries ? 'Series' : 'Movie')}
-            </Text>
-          </View>
+          <PressableScale onPress={() => navigation.navigate('Hollywood')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+            <Ionicons name="film-outline" size={19} color={colors.accent} />
+            <Text style={{ color: colors.text, fontSize: 14.5, fontWeight: '800' }} numberOfLines={1}>Hollywood</Text>
+            <Ionicons name="chevron-forward" size={15} color={colors.muted} />
+          </PressableScale>
           <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
           <PressableScale onPress={() => setQualityOpen(!qualityOpen)}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 }}>

@@ -2,7 +2,7 @@
   "expo": {
     "name": "MaxMovies",
     "slug": "maxmovies-android",
-    "version": "1.1.8",
+    "version": "1.1.9",
     "scheme": "maxmovies",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
