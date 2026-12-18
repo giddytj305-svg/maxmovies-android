@@ -1288,7 +1288,9 @@ export default function DramaScreen({ navigation, route }: any) {
         style={styles.topCircle}>
         <Ionicons name="chevron-back" size={22} color="#fff" />
       </Pressable>
-      <View style={styles.tabs}>
+      <View style={{ alignItems: 'center' }}>
+        <Text style={{ color: '#2F7CFF', fontWeight: '900', fontSize: 11, letterSpacing: 0.6 }}>MAX<Text style={{ color: '#fff' }}>MOVIES</Text></Text>
+        <View style={styles.tabs}>
         {(['forYou', 'following'] as FeedTab[]).map((t) => (
           <Pressable
             key={t}
@@ -1306,6 +1308,7 @@ export default function DramaScreen({ navigation, route }: any) {
             ]} />
           </Pressable>
         ))}
+        </View>
       </View>
       <View style={styles.topActions}>
         {tab === 'forYou' ? (

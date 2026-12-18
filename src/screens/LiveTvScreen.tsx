@@ -15,6 +15,8 @@ import {
   ScreenHeader, Chip, EmptyState, ErrorState, Loading, OfflineBanner, PressableScale, Skeleton,
 } from '../components/ui';
 import type { LiveChannel, StreamSource } from '../types';
+import { CachedImage } from '../components/CachedImage';
+import { BrandHeader } from '../components/ui';
 import { useOnline, useReconnect } from '../offline';
 
 /** Ordered player sources for one channel: primary playlist first, then
@@ -66,12 +68,8 @@ function ChannelCard({ channel, width, onAir, isFavourite, onPress, onToggleFavo
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         {channel.logo && !logoFailed ? (
-          <Image
-            source={{ uri: channel.logo }}
-            onError={() => setLogoFailed(true)}
-            resizeMode="contain"
-            style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: colors.surface }}
-          />
+          <CachedImage uri={channel.logo} widthPx={180} contentFit="contain" recyclingKey={channel.id}
+            style={{ width: 56, height: 56, borderRadius: 14, borderWidth: 1, borderColor: colors.glassBorder }} />
         ) : (
           <View style={{
             width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
@@ -277,12 +275,17 @@ export function LiveTVScreen({ navigation }: any) {
                   backgroundColor: colors.glass, borderColor: colors.glassBorder,
                 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{
-                    width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: tileColour(channel.name),
-                  }}>
-                    <Text style={{ color: '#fff', fontSize: 14, fontWeight: '900' }}>{channelInitials(channel.name)}</Text>
-                  </View>
+                  {channel.logo ? (
+                    <CachedImage uri={channel.logo} widthPx={140} contentFit="contain" recyclingKey={channel.id}
+                      style={{ width: 42, height: 42, borderRadius: 11, borderWidth: 1, borderColor: colors.glassBorder }} />
+                  ) : (
+                    <View style={{
+                      width: 42, height: 42, borderRadius: 11, alignItems: 'center', justifyContent: 'center',
+                      backgroundColor: tileColour(channel.name),
+                    }}>
+                      <Text style={{ color: '#fff', fontSize: 14, fontWeight: '900' }}>{channelInitials(channel.name)}</Text>
+                    </View>
+                  )}
                   <View style={{
                     backgroundColor: isOnAir(channel) ? colors.live : colors.surface,
                     borderWidth: isOnAir(channel) ? 0 : 1, borderColor: colors.border,
@@ -293,7 +296,7 @@ export function LiveTVScreen({ navigation }: any) {
                     </Text>
                   </View>
                 </View>
-                <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 13, marginTop: 9 }}>
+                <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800', fontSize: 13, marginTop: 9, lineHeight: 16, minHeight: 32 }}>
                   {channel.name}
                 </Text>
                 <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
@@ -458,8 +461,12 @@ export function LivePlayerScreen({ route, navigation }: any) {
 
   if (isYouTube && url) {
     return (
-      <View style={{ flex: 1, padding: 24, justifyContent: 'center', backgroundColor: colors.bg }}>
-        <Text style={{ fontSize: 20, fontWeight: '800', marginBottom: 10, color: colors.text }}>{channel.name}</Text>
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <BrandHeader navigation={navigation} />
+        <View style={{ flex: 1, padding: 24, justifyContent: 'center' }}>
+        {channel.logo ? <CachedImage uri={channel.logo} widthPx={240} contentFit="contain"
+          style={{ width: 84, height: 84, borderRadius: 20, marginBottom: 16, borderWidth: 1, borderColor: colors.glassBorder }} /> : null}
+        <Text style={{ fontSize: 22, fontWeight: '900', marginBottom: 10, color: colors.text }}>{channel.name}</Text>
         <Text style={{ marginBottom: 18, color: colors.muted, lineHeight: 20 }}>
           This channel is a YouTube source, so it opens in YouTube instead of the MaxMovies player.
         </Text>
@@ -471,18 +478,21 @@ export function LivePlayerScreen({ route, navigation }: any) {
         <Pressable onPress={() => navigation.goBack()} style={{ padding: 14, alignItems: 'center' }}>
           <Text style={{ color: colors.accent, fontWeight: '700' }}>Back to channels</Text>
         </Pressable>
+        </View>
       </View>
     );
   }
   if (!isPlayable) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <BrandHeader navigation={navigation} />
         <ErrorState message="This channel did not return a playable stream URL." onRetry={() => navigation.goBack()} />
       </View>
     );
   }
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <BrandHeader navigation={navigation} />
       <Loading label={`Connecting to ${channel.name}…`} />
     </View>
   );

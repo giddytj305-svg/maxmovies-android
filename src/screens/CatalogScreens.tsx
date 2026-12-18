@@ -8,7 +8,7 @@ import { searchService } from '../api/searchService';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
 import {
-  PosterCard, ErrorState, EmptyState, ScreenHeader, Chip, Skeleton, SkeletonGrid,
+  PosterCard, ErrorState, EmptyState, ScreenHeader, BrandHeader, Chip, Skeleton, SkeletonGrid,
   SearchResultRow, PressableScale,
 } from '../components/ui';
 import { store } from '../storage/store';
@@ -85,9 +85,7 @@ export function CatalogScreen({ route, navigation }: any) {
   const subtitle = kind === 'trending' ? 'Movies & series • updated today' : 'Browse movies & series';
   const clearFilters = () => { setTypeFilter(kind === 'trending' ? 'all' : kind); setGenre(null); setSort('popular'); };
 
-  const header = isTab
-    ? <ScreenHeader title={title} subtitle={subtitle} navigation={navigation} />
-    : <Text style={{ color: colors.muted, paddingHorizontal: tokens.screenPad, paddingTop: 12 }}>{subtitle}</Text>;
+  const header = <ScreenHeader title={title} subtitle={subtitle} navigation={navigation} showBack={!isTab} />;
 
   if (q.isLoading) return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -183,8 +181,9 @@ export function SearchScreen({ navigation }: any) {
   const searching = keyword.length > 1;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: 52 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: tokens.screenPad }}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <BrandHeader navigation={navigation} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: tokens.screenPad, paddingTop: 14 }}>
         <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
           style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
             backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>

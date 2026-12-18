@@ -31,7 +31,8 @@ import {
 import { startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
 import { useTheme } from '../context/ThemeContext';
-import { ErrorState, OfflineBanner, SectionHeader } from '../components/ui';
+import { ErrorState, OfflineBanner, SectionHeader, BrandHeader } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { tokens } from '../theme';
 import {
@@ -522,8 +523,8 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
             <Ionicons name="chevron-down" size={28} color={colors.text} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 }}>
-              NOW PLAYING</Text>
+            <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.2 }}>
+              MAXMOVIES • NOW PLAYING</Text>
             <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, fontWeight: '700', marginTop: 1 }}>
               {queueTitle} • {index + 1} of {queue.length}</Text>
           </View>
@@ -544,7 +545,7 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
           {(loading || resolving) && !showError ? (
             <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
               {item.cover ? (
-                <Image source={{ uri: item.cover }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" />
+                <CachedImage uri={item.cover} widthPx={720} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} />
               ) : null}
               <ActivityIndicator color={colors.accent} size="large" />
               <Text style={{ color: '#fff', marginTop: 10, fontWeight: '700' }}>Loading…</Text>
@@ -686,7 +687,7 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
                   backgroundColor: active ? colors.accentSoft : colors.glass,
                   borderColor: active ? colors.accent : colors.glassBorder,
                 }}>
-                <Image source={{ uri: m.cover }}
+                <CachedImage uri={m.cover} widthPx={180}
                   style={{ width: 52, height: 52, borderRadius: 10, backgroundColor: colors.card }} />
                 <View style={{ flex: 1 }}>
                   <Text numberOfLines={2} style={{

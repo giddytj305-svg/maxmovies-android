@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState, ScreenHeader } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import { store } from '../storage/store';
 import {
   cancelDownload, cleanupWatchedDownloads, deleteCompletedDownloads, deleteDownload,
@@ -232,9 +233,7 @@ export function DownloadsScreen({ navigation }: any) {
     </View>
   ) : null);
   const thumb = (cover: string, kind: DownloadKind, w = 42, h = 60) => (cover ? (
-    <Image source={{ uri: cover }} style={{
-      width: w, height: h, borderRadius: 8, backgroundColor: colors.surface,
-    }} resizeMode="cover" />
+    <CachedImage uri={cover} widthPx={180} style={{ width: w, height: h, borderRadius: 8 }} />
   ) : (
     <View style={{
       width: w, height: h, borderRadius: 8, backgroundColor: colors.surface,

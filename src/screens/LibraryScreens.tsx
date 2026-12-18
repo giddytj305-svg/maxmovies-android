@@ -4,7 +4,8 @@ import { View, Text, ScrollView, Pressable, Image, Linking, Share, TextInput, Sw
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
-import { EmptyState, PosterCard } from '../components/ui';
+import { EmptyState, PosterCard, ScreenHeader, BrandHeader } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import AccountCard from '../components/AccountCard';
 import { store } from '../storage/store';
 export { DownloadsScreen } from './DownloadsScreen';
@@ -19,13 +20,15 @@ export function MyListScreen({ navigation }: any) {
   const [items, setItems] = useState<Title[]>([]);
   useFocusEffect(useCallback(() => { store.getMyList().then(setItems); }, []));
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
-      <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900', marginBottom: 14 }}>My List</Text>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 28 }}>
+      <ScreenHeader title="My List" subtitle="Movies & series you saved" navigation={navigation} showBack />
+      <View style={{ paddingHorizontal: 16 }}>
       {!items.length ? <EmptyState message="Your list is empty. Tap + My List on any movie or series to save it here." />
         : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
             {items.map((i) => <PosterCard key={i.id} item={i} width={104}
               onPress={() => navigation.navigate('Details', { id: i.id, title: i.title })} />)}
           </View>}
+      </View>
     </ScrollView>
   );
 }
@@ -36,8 +39,9 @@ export function HistoryScreen({ navigation }: any) {
   const load = useCallback(() => { store.getHistory().then(setHistory); }, []);
   useFocusEffect(load);
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 28 }}>
+      <BrandHeader navigation={navigation} />
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, paddingHorizontal: 16, paddingTop: 14 }}>
         <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900' }}>Watch History</Text>
         {history.length ? <Pressable onPress={() => showDialog('Clear history?', 'This also clears Continue Watching.', [
           { text: 'Cancel', style: 'cancel' },
@@ -47,9 +51,9 @@ export function HistoryScreen({ navigation }: any) {
       {!history.length ? <EmptyState message="Nothing watched yet. Your history and Continue Watching will appear here." />
         : history.map((h) => (
           <Pressable key={`${h.id}-${h.updatedAt}`} onPress={() => navigation.navigate('Details', { id: h.id, title: h.title })}
-            style={{ flexDirection: 'row', gap: 12, padding: 10, borderRadius: 14, borderWidth: 1, marginBottom: 10,
+            style={{ flexDirection: 'row', gap: 12, padding: 10, borderRadius: 14, borderWidth: 1, marginBottom: 10, marginHorizontal: 16,
               backgroundColor: colors.card, borderColor: colors.border, alignItems: 'center' }}>
-            <Image source={{ uri: h.cover }} style={{ width: 52, height: 76, borderRadius: 8, backgroundColor: colors.surface }} />
+            <CachedImage uri={h.cover} widthPx={160} recyclingKey={h.id} style={{ width: 52, height: 76, borderRadius: 8 }} />
             <View style={{ flex: 1 }}>
               <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '700' }}>{h.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>
@@ -98,7 +102,9 @@ export function ProfileScreen({ navigation }: any) {
     } catch { showDialog('Update check failed', 'Try again later.'); }
   };
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 28 }}>
+      <BrandHeader navigation={navigation} />
+      <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
       <View style={{ alignItems: 'center', marginBottom: 18 }}>
         <View style={{ width: 92, height: 92, borderRadius: 46, backgroundColor: profile.color, alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name={profile.icon as any} size={46} color="#fff" /></View>
@@ -143,11 +149,12 @@ export function ProfileScreen({ navigation }: any) {
       </Text>
       <Row icon="cloud-download-outline" label={`Check for Updates (v${currentVersion()})`} onPress={checkUpdate} />
       <Row icon="settings-outline" label="Settings" onPress={() => navigation.navigate('Settings')} />
+      </View>
     </ScrollView>
   );
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ navigation }: any) {
   const { colors, mode, setMode } = useTheme();
   const [updateText, setUpdateText] = useState('');
   const [quality, setQuality] = useState<QualityPreference>('auto');
@@ -171,8 +178,9 @@ export function SettingsScreen() {
     } catch { setUpdateText('Update check failed. Try again later.'); }
   };
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, paddingTop: 56 }}>
-      <Text style={{ color: colors.text, fontSize: 26, fontWeight: '900', marginBottom: 16 }}>Settings</Text>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 28 }}>
+      <ScreenHeader title="Settings" subtitle="Theme, quality & app" navigation={navigation} showBack />
+      <View style={{ paddingHorizontal: 16 }}>
       <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>Theme</Text>
       <View style={{ flexDirection: 'row', gap: 10, marginBottom: 24 }}>
         {(['system', 'dark', 'light'] as ThemeMode[]).map((m) => (
@@ -234,6 +242,7 @@ export function SettingsScreen() {
         </View>
         : <Text style={{ color: colors.muted, marginTop: 14 }}>No playback issues recorded.</Text>
       ) : null}
+          </View>
     </ScrollView>
   );
 }

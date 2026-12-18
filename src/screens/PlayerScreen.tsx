@@ -12,7 +12,8 @@ import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
 import { fetchSubtitleText, isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
 import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdnPools, type CdnProbeOutcome } from '../api/cdnProbe';
 import { useTheme } from '../context/ThemeContext';
-import { Loading, OfflineBanner, PosterCard, SectionHeader } from '../components/ui';
+import { Loading, OfflineBanner, PosterCard, SectionHeader, BrandHeader } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { movieService } from '../api/movieService';
 import { markDownloadWatched, startDownload } from '../storage/downloads';
@@ -696,8 +697,11 @@ export default function PlayerScreen({ route, navigation }: any) {
             <Pressable hitSlop={10} onPress={() => { if (isFullscreen) exitFullscreen(); else navigation.goBack(); }}>
               <Ionicons name="arrow-back" size={23} color="#fff" />
             </Pressable>
+            <Image source={require('../../assets/icon.png')} accessibilityLabel="MaxMovies"
+              style={{ width: 30, height: 30, borderRadius: 8 }} />
             <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '800', fontSize: 14.5 }}>{p.title}</Text>
+              <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 10.5, letterSpacing: 0.8 }}>MAXMOVIES</Text>
+              <Text numberOfLines={2} style={{ color: '#fff', fontWeight: '800', fontSize: 14.5, lineHeight: 18 }}>{p.title}</Text>
               {p.isSeries && episode ? (
                 <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 }}>
                   Season {season} • Episode {episode}
@@ -835,7 +839,20 @@ export default function PlayerScreen({ route, navigation }: any) {
   const belowContent = !isFullscreen ? (
         <>
           <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-            <Text style={{ color: colors.text, fontSize: 21, fontWeight: '800' }}>{detail?.title || p.title}</Text>
+            <View style={{ flexDirection: 'row', gap: 14, padding: 14, borderRadius: 18, borderWidth: 1,
+              backgroundColor: colors.glass, borderColor: colors.glassBorder }}>
+              {(detail?.cover || p.cover) ? (
+                <CachedImage uri={detail?.backdrop || detail?.cover || p.cover} widthPx={420}
+                  style={{ width: 96, height: 96, borderRadius: 14, borderWidth: 1, borderColor: colors.glassBorder }} />
+              ) : (
+                <View style={{ width: 96, height: 96, borderRadius: 14, backgroundColor: colors.card,
+                  alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name={isLive ? 'tv-outline' : 'film-outline'} size={34} color={colors.muted} />
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 10.5, letterSpacing: 0.8 }}>MAXMOVIES</Text>
+                <Text style={{ color: colors.text, fontSize: 20, fontWeight: '900', lineHeight: 25, marginTop: 3 }}>{detail?.title || p.title}</Text>
             {p.isSeries && episode ? (
               <Text style={{ color: colors.accent, fontWeight: '700', marginTop: 3 }}>
                 Season {season} • Episode {episode}{hasNext ? `  •  Next: E${episode + 1}` : ''}
@@ -848,6 +865,8 @@ export default function PlayerScreen({ route, navigation }: any) {
             {metaLine ? <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 5 }}>{metaLine}</Text> : null}
             {detail?.rating && detail.rating !== '0' ? (
               <Text style={{ color: colors.text, fontWeight: '700', marginTop: 5 }}>★ {detail.rating}</Text>) : null}
+              </View>
+            </View>
           </View>
 
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12 }}>

@@ -321,19 +321,63 @@ export function NotificationBellButton({ navigation, size = 40 }: { navigation: 
   );
 }
 
-export function ScreenHeader({ title, subtitle, navigation, right }: {
-  title: string; subtitle?: string; navigation: any; right?: React.ReactNode;
+/** MaxMovies brand header (v1.2.1): his icon + MAXMOVIES + tagline up
+ *  top on every page, search/bell/avatar right. Professional classic:
+ *  navy, hairline divider, precise spacing, vector icons only. */
+export function BrandHeader({ navigation, compact, showActions = true, style }: {
+  navigation?: any; compact?: boolean; showActions?: boolean; style?: any;
 }) {
   const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: tokens.screenPad, paddingTop: 52, paddingBottom: 14 }}>
+    <View style={[{
+      flexDirection: 'row', alignItems: 'center', gap: 9,
+      paddingHorizontal: tokens.screenPad, paddingTop: compact ? 0 : 46, paddingBottom: 10,
+      borderBottomWidth: 1, borderBottomColor: colors.glassBorder,
+    }, style]}>
+      <Image source={require('../../assets/icon.png')} accessibilityLabel="MaxMovies"
+        style={{ width: 38, height: 38, borderRadius: 10 }} />
       <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.text, fontSize: tokens.type.screenTitle, fontWeight: '900' }}>{title}</Text>
-        {subtitle ? <Text style={{ color: colors.muted, marginTop: 3 }}>{subtitle}</Text> : null}
+        <Text style={{ color: colors.accent, fontSize: 20, fontWeight: '900', letterSpacing: 0.3, lineHeight: 23 }}>
+          MAX<Text style={{ color: colors.text }}>MOVIES</Text>
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 10.5, lineHeight: 13 }}>{'Stream \u2022 Download \u2022 Enjoy'}</Text>
       </View>
-      {right}
-      <NotificationBellButton navigation={navigation} />
-      <ProfileAvatarButton navigation={navigation} />
+      {showActions && navigation ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <PressableScale onPress={() => navigation.navigate('Search')} accessibilityLabel="Search"
+            style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.glassBorder }}>
+            <Ionicons name="search" size={19} color={colors.text} />
+          </PressableScale>
+          <NotificationBellButton navigation={navigation} size={40} />
+          <ProfileAvatarButton navigation={navigation} size={40} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function ScreenHeader({ title, subtitle, navigation, right, showBack }: {
+  title: string; subtitle?: string; navigation: any; right?: React.ReactNode; showBack?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View>
+      <BrandHeader navigation={navigation} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: tokens.screenPad, paddingTop: 14, paddingBottom: 12 }}>
+        {showBack ? (
+          <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
+            style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }}>
+            <Ionicons name="arrow-back" size={20} color={colors.text} />
+          </PressableScale>
+        ) : null}
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={2} style={{ color: colors.text, fontSize: tokens.type.screenTitle, fontWeight: '900', lineHeight: 29 }}>{title}</Text>
+          {subtitle ? <Text numberOfLines={2} style={{ color: colors.muted, marginTop: 3, fontSize: 12.5, lineHeight: 16 }}>{subtitle}</Text> : null}
+        </View>
+        {right}
+      </View>
     </View>
   );
 }

@@ -11,9 +11,10 @@ import { newsService } from '../api/newsService';
 import { useTheme } from '../context/ThemeContext';
 import {
   Loading, ErrorState, EmptyState, Chip, PressableScale, RatingBadge,
-  ScreenHeader, Skeleton,
+  ScreenHeader, BrandHeader, Skeleton,
 } from '../components/ui';
 import { tokens } from '../theme';
+import { CachedImage } from '../components/CachedImage';
 import { store } from '../storage/store';
 import type { NewsItem, Novel, NovelBookmark, ReadingProgress, ReaderTheme } from '../types';
 
@@ -116,7 +117,7 @@ export function NovelsScreen({ navigation }: any) {
         style={[styles.bookCard, { width: colW, backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
         <View style={[styles.coverFrame, { borderColor: GOLD }]}>
           {n.cover
-            ? <Image source={{ uri: n.cover }} resizeMode="cover" style={{ width: '100%', height: colW * 1.32, backgroundColor: colors.surface }} />
+            ? <CachedImage uri={n.cover} widthPx={300} style={{ width: '100%', height: colW * 1.32 }} />
             : <View style={{ width: '100%', height: colW * 1.32, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="book-outline" size={36} color={GOLD} /></View>}
           <RatingBadge rating={n.score} style={{ position: 'absolute', top: 7, left: 7 }} />
@@ -153,7 +154,8 @@ export function NovelsScreen({ navigation }: any) {
 
   const header = (
     <View>
-      <View style={{ paddingHorizontal: tokens.screenPad }}>
+      <BrandHeader navigation={navigation} />
+      <View style={{ paddingHorizontal: tokens.screenPad, paddingTop: 14 }}>
         <Text style={{ color: GOLD, fontFamily: SERIF, letterSpacing: 3, fontSize: 11, fontWeight: '700' }}>THE LIBRARY</Text>
         <Text style={{ color: colors.text, fontFamily: SERIF, fontSize: 34, fontWeight: '700', marginTop: 2 }}>Novels</Text>
         <Ornament />
@@ -205,7 +207,7 @@ export function NovelsScreen({ navigation }: any) {
                   accessibilityLabel={`Continue ${p.title} chapter ${p.chapterNumber}`}
                   onPress={() => navigation.navigate('Reader', { novel, chapterNumber: p.chapterNumber })}>
                   <View style={{ width: 132, height: 176, borderRadius: tokens.radiusPoster, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
-                    {p.cover ? <Image source={{ uri: p.cover }} resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}
+                    {p.cover ? <CachedImage uri={p.cover} widthPx={300} style={{ width: '100%', height: '100%' }} /> : null}
                     <View style={styles.progressTrack}>
                       <View style={[styles.progressFill, { width: `${Math.max(pct, 3)}%`, backgroundColor: colors.accent }]} />
                     </View>
@@ -228,7 +230,7 @@ export function NovelsScreen({ navigation }: any) {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: 52 }}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {shelf === 'discover' && q.isLoading ? (
         <>
           {header}
@@ -308,7 +310,7 @@ export function NovelChaptersScreen({ route, navigation }: any) {
       <View style={{ alignItems: 'center', paddingHorizontal: 24, paddingTop: 8 }}>
         <View style={[styles.heroFrame, { borderColor: GOLD, backgroundColor: colors.card }]}>
           {novel.cover
-            ? <Image source={{ uri: novel.cover }} resizeMode="cover" style={{ width: 150, height: 210, borderRadius: 6 }} />
+            ? <CachedImage uri={novel.cover} widthPx={360} style={{ width: 150, height: 210, borderRadius: 6 }} />
             : <View style={{ width: 150, height: 210, alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="book-outline" size={54} color={GOLD} /></View>}
         </View>
@@ -399,7 +401,8 @@ export function NovelChaptersScreen({ route, navigation }: any) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn} hitSlop={10} accessibilityLabel="Back">
+      <BrandHeader navigation={navigation} />
+      <Pressable onPress={() => navigation.goBack()} style={[styles.backBtn, { paddingTop: 10 }]} hitSlop={10} accessibilityLabel="Back">
         <Ionicons name="arrow-back" size={24} color={colors.text} />
       </Pressable>
       {q.isLoading ? <>{header}<Loading label="Loading chapters…" /></>
@@ -778,9 +781,10 @@ export function NewsArticleScreen({ route, navigation }: any) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 32 }}>
+      <BrandHeader navigation={navigation} />
       <View>
         {item.image
-          ? <Image source={{ uri: item.image }} style={{ width: '100%', height: 250, backgroundColor: colors.card }} resizeMode="cover" />
+          ? <CachedImage uri={item.image} widthPx={900} priority="high" style={{ width: '100%', height: 250 }} />
           : <View style={{ width: '100%', height: 170, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="newspaper-outline" size={48} color={colors.muted} /></View>}
         <Pressable onPress={() => navigation.goBack()} hitSlop={10} accessibilityLabel="Back"
@@ -832,7 +836,7 @@ export function NewsArticleScreen({ route, navigation }: any) {
               <PressableScale key={n.id} onPress={() => navigation.replace('NewsArticle', { item: n })}
                 style={[styles.relatedRow, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
                 {n.image
-                  ? <Image source={{ uri: n.image }} resizeMode="cover" style={{ width: 82, height: 64, borderRadius: 10, backgroundColor: colors.card }} />
+                  ? <CachedImage uri={n.image} widthPx={220} style={{ width: 82, height: 64, borderRadius: 10 }} />
                   : <View style={{ width: 82, height: 64, borderRadius: 10, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
                       <Ionicons name="newspaper-outline" size={22} color={colors.muted} /></View>}
                 <View style={{ flex: 1 }}>

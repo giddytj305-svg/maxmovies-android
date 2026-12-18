@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
 import { searchService } from '../api/searchService';
 import { useTheme } from '../context/ThemeContext';
-import { Loading, ErrorState, EmptyState } from '../components/ui';
+import { Loading, ErrorState, EmptyState, BrandHeader, PosterCard } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import type { CastMember, Title } from '../types';
 
 export function staffRoleLabel(member: CastMember): string {
@@ -63,10 +64,11 @@ export default function CastProfileScreen({ route, navigation }: any) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 32 }}>
+      <BrandHeader navigation={navigation} />
       <View>
         {member.avatar ? (
-          <Image source={{ uri: member.avatar }} resizeMode="cover"
-            style={{ width: '100%', height: Math.min(width * 1.15, 520), backgroundColor: colors.card }} />
+          <CachedImage uri={member.avatar} widthPx={900} priority="high"
+            style={{ width: '100%', height: Math.min(width * 1.15, 520) }} />
         ) : (
           <View style={{ width: '100%', height: 320, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="person-outline" size={90} color={colors.muted} />
@@ -96,18 +98,7 @@ export default function CastProfileScreen({ route, navigation }: any) {
         : (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16 }}>
             {titles.map((t) => (
-              <Pressable key={t.id} style={{ width: colW }}
-                onPress={() => navigation.push('Details', { id: t.id, title: t.title })}>
-                {t.cover ? <Image source={{ uri: t.cover }} resizeMode="cover"
-                  style={{ width: colW, height: colW * 1.5, borderRadius: 12, backgroundColor: colors.card }} />
-                  : <View style={{ width: colW, height: colW * 1.5, borderRadius: 12, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
-                      <Ionicons name="film-outline" size={28} color={colors.muted} /></View>}
-                <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 6 }}>{t.title}</Text>
-                <Text style={{ color: colors.muted, fontSize: 11 }}>
-                  {[t.year, t.isSeries ? 'Series' : 'Movie',
-                    t.rating && t.rating !== '0' ? `★ ${t.rating}` : ''].filter(Boolean).join('  •  ')}
-                </Text>
-              </Pressable>
+              <PosterCard key={t.id} item={t} width={colW} onPress={() => navigation.push('Details', { id: t.id, title: t.title })} />
             ))}
           </View>
         )}
@@ -116,6 +107,6 @@ export default function CastProfileScreen({ route, navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  back: { position: 'absolute', top: 48, left: 16, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20, padding: 8 },
+  back: { position: 'absolute', top: 16, left: 16, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20, padding: 8 },
   heading: { fontSize: 20, fontWeight: '900', marginTop: 26, marginBottom: 4, paddingHorizontal: 16 },
 });

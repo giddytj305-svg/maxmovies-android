@@ -22,6 +22,7 @@ import {
   EmptyState, OfflineBanner, SectionHeader, ScreenHeader,
   Chip, RatingBadge, PressableScale, Skeleton,
 } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import { tokens } from '../theme';
 import {
   MUSIC_GENRES, DEFAULT_MUSIC_GENRE, musicStore,
@@ -139,7 +140,7 @@ export default function MusicScreen({ navigation }: any) {
         backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder,
       }}>
         {item.cover
-          ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          ? <CachedImage uri={item.cover} widthPx={280} recyclingKey={item.id} style={{ width: '100%', height: '100%' }} />
           : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="musical-notes-outline" size={30} color={colors.muted} /></View>}
         <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 7, left: 7 }} />
@@ -219,7 +220,7 @@ export default function MusicScreen({ navigation }: any) {
         backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder,
       }}>
         {item.cover
-          ? <Image source={{ uri: item.cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          ? <CachedImage uri={item.cover} widthPx={280} recyclingKey={item.id} style={{ width: '100%', height: '100%' }} />
           : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="musical-notes-outline" size={38} color={colors.muted} /></View>}
         <RatingBadge rating={item.rating} style={{ position: 'absolute', top: 8, left: 8 }} />

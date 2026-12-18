@@ -13,6 +13,8 @@ import {
   getNotificationSettings, updateNotificationSettings, relativeTime,
 } from '../storage/notifications';
 import { updateService, currentVersion } from '../api/updateService';
+import { BrandHeader } from '../components/ui';
+import { CachedImage } from '../components/CachedImage';
 import { refreshServerInbox } from '../api/notifications';
 import type { AppNotification, NotificationCategory, NotificationSettings } from '../types';
 
@@ -121,7 +123,7 @@ export default function NotificationCenterScreen({ navigation }: any) {
           backgroundColor: item.read ? colors.card : colors.surface,
         }}>
         {item.image ? (
-          <Image source={{ uri: item.image }} resizeMode="cover"
+          <CachedImage uri={item.image} widthPx={200}
             style={{ width: 46, height: 64, borderRadius: 10, backgroundColor: colors.card }} />
         ) : (
           <View style={{
@@ -163,10 +165,11 @@ export default function NotificationCenterScreen({ navigation }: any) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <BrandHeader navigation={navigation} />
       {/* Header */}
       <View style={{
         flexDirection: 'row', alignItems: 'center', gap: 10,
-        paddingHorizontal: 16, paddingTop: 52, paddingBottom: 10,
+        paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10,
       }}>
         <Pressable onPress={() => navigation.goBack()} hitSlop={10} accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={24} color={colors.text} />

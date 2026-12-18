@@ -6,7 +6,7 @@ import { homeService } from '../api/homeService';
 import { hollywoodService } from '../api/hollywoodService';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
-import { PosterCard, ErrorState, EmptyState, Chip, SkeletonGrid, PressableScale } from '../components/ui';
+import { PosterCard, ErrorState, EmptyState, Chip, SkeletonGrid, PressableScale, ScreenHeader } from '../components/ui';
 import type { Title } from '../types';
 
 // Category screens (2026-12-18 audit): the Cinemax home payload carries
@@ -27,22 +27,7 @@ function useGridWidth() {
 }
 
 function Header({ title, subtitle, navigation }: any) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ paddingHorizontal: tokens.screenPad, paddingTop: 48, paddingBottom: 6 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <PressableScale onPress={() => navigation.goBack()} accessibilityLabel="Back"
-          style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
-            backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder }}>
-          <Ionicons name="arrow-back" size={21} color={colors.text} />
-        </PressableScale>
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: colors.text, fontSize: 24, fontWeight: '900' }}>{title}</Text>
-          {subtitle ? <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>{subtitle}</Text> : null}
-        </View>
-      </View>
-    </View>
-  );
+  return <ScreenHeader title={title} subtitle={subtitle} navigation={navigation} showBack />;
 }
 
 type TypeFilter = 'all' | 'movies' | 'series';

@@ -15,6 +15,8 @@ import {
   PressableScale, Skeleton,
 } from '../components/ui';
 import { tokens } from '../theme';
+import { CachedImage } from '../components/CachedImage';
+import { BrandHeader } from '../components/ui';
 import type {
   SportsClip, SportsFeedEvent, SportsMatch, SportsMatchGroup, Team,
 } from '../types';
@@ -75,8 +77,13 @@ function matchTitle(m: SportsMatch): string {
 function TeamAvatar({ name, avatar, size = 24 }: { name?: string; avatar?: string; size?: number }) {
   const { colors } = useTheme();
   if (avatar) {
-    return <Image source={{ uri: avatar }} resizeMode="contain"
-      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surface }} />;
+    return (
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#fff',
+        borderWidth: 1, borderColor: colors.glassBorder, overflow: 'hidden', padding: Math.max(2, size * 0.08) }}>
+        <CachedImage uri={avatar} widthPx={Math.round(size * 3)} contentFit="contain"
+          style={{ width: '100%', height: '100%', borderRadius: size / 2 }} />
+      </View>
+    );
   }
   const initials = (name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2)
     .map((w) => w[0]?.toUpperCase()).join('') || '?';
@@ -133,10 +140,7 @@ function ClipRail({ title, clips, navigation }: {
               width: 224, height: 126, borderRadius: tokens.radiusPoster, overflow: 'hidden',
               backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder,
             }}>
-              {item.cover
-                ? <Image source={{ uri: item.cover }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
-                : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name="football-outline" size={34} color={colors.muted} /></View>}
+              <CachedImage uri={item.cover} widthPx={520} recyclingKey={item.id} style={{ width: '100%', height: '100%' }} />
               <View style={[StyleSheet.absoluteFill, {
                 alignItems: 'center', justifyContent: 'center',
               }]}>
@@ -203,10 +207,13 @@ function MatchRow({ match, navigation }: { match: SportsMatch; navigation: any }
       <View style={{ flex: 1 }}>
         {[match.team1, match.team2].map((team, i) => (
           <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: i ? 8 : 0 }}>
-            <TeamAvatar name={team?.name} avatar={team?.avatar} size={23} />
-            <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13.5, fontWeight: '700', flex: 1 }}>
-              {team?.name || (i === 0 ? 'Home' : 'Away')}
-            </Text>
+            <TeamAvatar name={team?.name} avatar={team?.avatar} size={30} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 13.5, fontWeight: '700', lineHeight: 17 }}>
+                {team?.name || (i === 0 ? 'Home' : 'Away')}
+              </Text>
+              {team?.abbreviation ? <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 }}>{team.abbreviation}</Text> : null}
+            </View>
             <Text style={{ color: colors.text, fontSize: 13.5, fontWeight: '900' }}>
               {match.live || match.ended ? scoreOf(team) : '–'}
             </Text>
@@ -247,7 +254,7 @@ function HeroCard({ match, now, width, navigation }: {
             </Text>
           </View>
         )}
-        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, fontWeight: '700', flex: 1 }}>
+        <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12, fontWeight: '700', flex: 1, lineHeight: 16 }}>
           {[match.league, match.round].filter(Boolean).join(' • ')}
         </Text>
       </View>
@@ -267,10 +274,11 @@ function HeroCard({ match, now, width, navigation }: {
               </View>
             ) : null}
             <View style={{ flex: 1, alignItems: 'center' }}>
-              <TeamAvatar name={team?.name} avatar={team?.avatar} size={56} />
-              <Text numberOfLines={2} style={{
-                color: colors.text, fontSize: 14, fontWeight: '800', textAlign: 'center', marginTop: 8,
+              <TeamAvatar name={team?.name} avatar={team?.avatar} size={64} />
+              <Text numberOfLines={3} style={{
+                color: colors.text, fontSize: 14, fontWeight: '800', textAlign: 'center', marginTop: 8, lineHeight: 18, minHeight: 36,
               }}>{team?.name || (i === 0 ? 'Home' : 'Away')}</Text>
+              {team?.abbreviation ? <Text style={{ color: colors.muted, fontSize: 10.5, fontWeight: '900', letterSpacing: 0.8 }}>{team.abbreviation}</Text> : null}
             </View>
           </React.Fragment>
         ))}
@@ -570,15 +578,20 @@ export function SportsScreen({ navigation }: any) {
                 backgroundColor: colors.glass, borderWidth: 1,
                 borderColor: event.live ? colors.live : colors.glassBorder,
               }}>
-              <View style={{
-                width: 40, height: 40, borderRadius: 13, backgroundColor: colors.accentSoft,
-                alignItems: 'center', justifyContent: 'center',
-                borderWidth: 1, borderColor: colors.glassBorder,
-              }}>
-                <Ionicons name="football" size={20} color={colors.accent} />
-              </View>
+              {event.logo || event.teamAFlag ? (
+                <CachedImage uri={event.logo || event.teamAFlag} widthPx={140} contentFit="contain"
+                  style={{ width: 46, height: 46, borderRadius: 14, borderWidth: 1, borderColor: colors.glassBorder }} />
+              ) : (
+                <View style={{
+                  width: 46, height: 46, borderRadius: 14, backgroundColor: colors.accentSoft,
+                  alignItems: 'center', justifyContent: 'center',
+                  borderWidth: 1, borderColor: colors.glassBorder,
+                }}>
+                  <Ionicons name="football" size={21} color={colors.accent} />
+                </View>
+              )}
               <View style={{ flex: 1 }}>
-                <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800', fontSize: 14 }}>
+                <Text numberOfLines={3} style={{ color: colors.text, fontWeight: '800', fontSize: 14, lineHeight: 18 }}>
                   {event.teamA && event.teamB
                     ? `${event.teamA} vs ${event.teamB}`
                     : event.name || event.category || 'Sports event'}
@@ -702,13 +715,14 @@ export function SportsMatchScreen({ route, navigation }: any) {
 
   const sides = event
     ? [
-      { name: event.teamA || event.name || 'Home', avatar: event.teamAFlag || event.logo, score: '' },
-      { name: event.teamB || '', avatar: event.teamBFlag, score: '' },
+      { name: event.teamA || event.name || 'Home', avatar: event.teamAFlag || event.logo, score: '', abbr: '' },
+      { name: event.teamB || '', avatar: event.teamBFlag, score: '', abbr: '' },
     ]
     : [
-      { name: match?.team1?.name || 'Home', avatar: match?.team1?.avatar, score: scoreOf(match?.team1) },
-      { name: match?.team2?.name || 'Away', avatar: match?.team2?.avatar, score: scoreOf(match?.team2) },
+      { name: match?.team1?.name || 'Home', avatar: match?.team1?.avatar, score: scoreOf(match?.team1), abbr: match?.team1?.abbreviation ?? '' },
+      { name: match?.team2?.name || 'Away', avatar: match?.team2?.avatar, score: scoreOf(match?.team2), abbr: match?.team2?.abbreviation ?? '' },
     ];
+  const backdrop = match?.highlights?.[0]?.cover || match?.replays?.[0]?.cover || event?.logo || '';
 
   return (
     <ScrollView
@@ -721,9 +735,10 @@ export function SportsMatchScreen({ route, navigation }: any) {
           tintColor={colors.accent}
         />
       )}>
+      <BrandHeader navigation={navigation} />
       <View style={{
         flexDirection: 'row', alignItems: 'center', gap: 12,
-        paddingHorizontal: tokens.screenPad, paddingTop: 52, paddingBottom: 14,
+        paddingHorizontal: tokens.screenPad, paddingTop: 14, paddingBottom: 14,
       }}>
         <Pressable
           hitSlop={10} accessibilityLabel="Go back" onPress={() => navigation.goBack()}
@@ -734,12 +749,27 @@ export function SportsMatchScreen({ route, navigation }: any) {
           }}>
           <Ionicons name="arrow-back" size={20} color={colors.text} />
         </Pressable>
-        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 19, fontWeight: '900', flex: 1 }}>
-          {headerTitle}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={2} style={{ color: colors.text, fontSize: 19, fontWeight: '900', lineHeight: 23 }}>
+            {headerTitle}
+          </Text>
+          <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12, marginTop: 2, lineHeight: 16 }}>{title}</Text>
+        </View>
         {live ? <LivePill /> : null}
       </View>
 
+      {backdrop ? (
+        <View style={{ marginHorizontal: tokens.screenPad, marginBottom: 14, borderRadius: 22, overflow: 'hidden',
+          borderWidth: 1, borderColor: colors.glassBorder }}>
+          <CachedImage uri={backdrop} widthPx={900} priority="high" style={{ width: '100%', height: 168 }} />
+          <View style={{ position: 'absolute', left: 14, bottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            {live ? <LivePill /> : null}
+            <View style={{ backgroundColor: 'rgba(2,8,23,0.72)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{headerTitle}</Text>
+            </View>
+          </View>
+        </View>
+      ) : null}
       <View style={{
         marginHorizontal: tokens.screenPad, padding: 20, borderRadius: 22,
         backgroundColor: colors.glass, borderWidth: 1,
@@ -765,11 +795,12 @@ export function SportsMatchScreen({ route, navigation }: any) {
                 </View>
               ) : null}
               <View style={{ flex: 1, alignItems: 'center' }}>
-                <TeamAvatar name={side.name} avatar={side.avatar} size={62} />
-                <Text numberOfLines={2} style={{
-                  color: colors.text, fontSize: 14.5, fontWeight: '800',
-                  textAlign: 'center', marginTop: 9,
+                <TeamAvatar name={side.name} avatar={side.avatar} size={74} />
+                <Text numberOfLines={3} style={{
+                  color: colors.text, fontSize: 15, fontWeight: '800',
+                  textAlign: 'center', marginTop: 10, lineHeight: 19, minHeight: 38,
                 }}>{side.name}</Text>
+                {side.abbr ? <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '900', letterSpacing: 0.8 }}>{side.abbr}</Text> : null}
               </View>
             </React.Fragment>
           ))}
