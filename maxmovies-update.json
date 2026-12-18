@@ -1,11 +1,11 @@
 {
   "mandatory": false,
   "notes": [
-    "Live Sports on Home: team-logo score cards + highlights strip",
-    "Match page filled: more from same league, highlights/replays, one Watch button",
-    "New Highlights & Replays, clip and league fixtures pages"
+    "No demo player: upcoming matches show kickoff countdown, player only when a stream exists",
+    "Replay pages filled: this match, more from league, more replays/highlights",
+    "Match pages never empty: latest highlights/replays and more matches"
   ],
-  "title": "Sports v2",
+  "title": "Sports player + replay fix",
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
-  "version": "1.2.5"
+  "version": "1.2.6"
 }
