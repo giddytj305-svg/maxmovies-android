@@ -12,7 +12,8 @@ import { directPlaybackWithDiagnostics } from '../api/movieboxDirect';
 import { fetchSubtitleText, isHakunayUrl, mergedStreamHeaders, parseMediaUrl } from '../api/media';
 import { applyCdnWinner, clearCachedCdnProfile, formatProbeAttempts, probeCdnPools, type CdnProbeOutcome } from '../api/cdnProbe';
 import { useTheme } from '../context/ThemeContext';
-import { Loading, OfflineBanner, PosterCard, SectionHeader, BrandHeader } from '../components/ui';
+import { Loading, OfflineBanner, PosterCard, Rail, SectionHeader, BrandHeader } from '../components/ui';
+import { blackShowsService } from '../api/blackShowsService';
 import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { useImmersive } from '../immersive';
@@ -292,6 +293,12 @@ export default function PlayerScreen({ route, navigation }: any) {
     enabled: !!p.id && !p.localUri,
   });
   const detail = detailQuery.data;
+  // Must-watch Black Shows rail on the stream page (v1.3.0), same
+  // real-API exact-title service as Details; hidden for live/sports.
+  const blackShows = useQuery({
+    queryKey: ['must-watch-black-shows'], queryFn: blackShowsService.mustWatch,
+    staleTime: 12 * 60 * 60 * 1000, enabled: !!p.id && !p.liveChannelId,
+  });
   useEffect(() => {
     if (p.id) store.getMyList().then((l) => setInList(l.some((x) => x.id === p.id))).catch(() => {});
     if (!p.preferredQuality) store.getQuality().then(setQualityPref).catch(() => {});
@@ -1021,6 +1028,12 @@ export default function PlayerScreen({ route, navigation }: any) {
                 ))}
               </ScrollView>
             </View>
+          ) : null}
+
+          {(blackShows.data ?? []).filter((t) => t.id !== p.id).length ? (
+            <Rail title="Must-watch Black Shows"
+              items={(blackShows.data ?? []).filter((t) => t.id !== p.id)}
+              onPressItem={(t) => navigation.navigate('Details', { id: t.id, title: t.title })} />
           ) : null}
 
           {!detail && !p.id ? (

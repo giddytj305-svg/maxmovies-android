@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
 import { homeService } from '../api/homeService';
+import { blackShowsService } from '../api/blackShowsService';
 import { CachedImage } from '../components/CachedImage';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
@@ -75,6 +76,12 @@ export default function DetailsScreen({ route, navigation }: any) {
   // arranged as Home-style rails after Cast & Crew. Real API data only.
   const forYouHome = useQuery({ queryKey: ['home'], queryFn: homeService.home, staleTime: 30 * 60 * 1000 });
   const forYouTrending = useQuery({ queryKey: ['trending', 1], queryFn: () => movieService.trending(1, 20), staleTime: 30 * 60 * 1000 });
+  // Must-watch Black Shows (v1.3.0): curated Black-led series resolved
+  // through real API search, exact-title matches only, cached 12h.
+  const blackShows = useQuery({
+    queryKey: ['must-watch-black-shows'], queryFn: blackShowsService.mustWatch,
+    staleTime: 12 * 60 * 60 * 1000,
+  });
   const [season, setSeason] = useState<number | null>(null);
   const [inList, setInList] = useState(false);
   const [resume, setResume] = useState<ProgressEntry | null>(null);
@@ -407,6 +414,13 @@ export default function DetailsScreen({ route, navigation }: any) {
         {forYou.movies.length > 3 ? <Rail title="For You Movies" items={forYou.movies} onPressItem={openForYou} /> : null}
         {forYou.series.length > 3 ? <Rail title="For You Series" items={forYou.series} onPressItem={openForYou} /> : null}
       </> : null}
+
+      {/* Must-watch Black Shows: real API titles only, current excluded */}
+      {(blackShows.data ?? []).filter((t) => t.id !== d.id).length ? (
+        <Rail title="Must-watch Black Shows"
+          items={(blackShows.data ?? []).filter((t) => t.id !== d.id)}
+          onPressItem={openForYou} />
+      ) : null}
 
       {/* More Like This */}
       {d.related?.length ? <>

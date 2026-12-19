@@ -1,11 +1,10 @@
 {
   "mandatory": false,
   "notes": [
-    "Downloaded episodes and movies now show a green tick",
-    "Developer and About MaxMovies moved to your Account page",
-    "Diagnostics now visible to admin accounts only"
+    "Download more episodes of a series directly from Downloads \u2014 no searching again",
+    "New Must-watch Black Shows rail on the stream and details pages"
   ],
-  "title": "Downloaded ticks, About on Account, admin diagnostics",
+  "title": "Download more episodes + Must-watch Black Shows",
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
-  "version": "1.2.9"
+  "version": "1.3.0"
 }

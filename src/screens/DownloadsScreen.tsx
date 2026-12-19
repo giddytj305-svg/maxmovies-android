@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { showDialog } from '../components/ThemedDialog';
-import { View, Text, ScrollView, Pressable, Image, Switch } from 'react-native';
+import { View, Text, ScrollView, Pressable, Image, Switch, Modal, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
@@ -10,11 +10,13 @@ import { store } from '../storage/store';
 import {
   cancelDownload, cleanupWatchedDownloads, deleteCompletedDownloads, deleteDownload,
   downloadKindOf, getDownloadSettings, getDownloadStorageInfo, onDownloadsChanged,
-  pauseDownload, resumeDownload, updateDownloadSettings,
+  pauseDownload, resumeDownload, startDownload, updateDownloadSettings,
   type DownloadStorageInfo,
 } from '../storage/downloads';
+import { movieService } from '../api/movieService';
 import {
   QUALITY_OPTIONS, type DownloadKind, type DownloadRecord, type DownloadSettings,
+  type TitleDetail,
 } from '../types';
 
 type Filter = 'all' | DownloadKind;
@@ -39,6 +41,7 @@ const KIND_ICON: Record<DownloadKind, string> = {
 // download engine/storage records are untouched.
 interface Folder {
   key: string;
+  id: string;
   kind: 'series' | 'drama';
   title: string;
   cover: string;
@@ -90,6 +93,16 @@ export function DownloadsScreen({ navigation }: any) {
   const [sort, setSort] = useState<SortMode>('recent');
   const [showSettings, setShowSettings] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // Download-more-episodes picker (v1.3.0): opened from a series folder,
+  // fetches that series' seasons by its stored id — no searching again.
+  const [picker, setPicker] = useState<Folder | null>(null);
+  const [pickerDetail, setPickerDetail] = useState<TitleDetail | null>(null);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerError, setPickerError] = useState('');
+  const [pickerSeason, setPickerSeason] = useState(1);
+  const [pickerSelected, setPickerSelected] = useState<Set<string>>(new Set());
+  const [queueing, setQueueing] = useState(false);
+  const [queueMsg, setQueueMsg] = useState('');
 
   const load = useCallback(async () => {
     const [records, nextSettings] = await Promise.all([
@@ -124,7 +137,7 @@ export function DownloadsScreen({ navigation }: any) {
       if (kind !== 'series' && kind !== 'drama') { single.push(d); continue; }
       const key = `${kind}:${d.id || d.title.trim().toLowerCase()}`;
       const folder = map.get(key) ?? {
-        key, kind, title: d.title, cover: d.cover, records: [],
+        key, id: d.id, kind, title: d.title, cover: d.cover, records: [],
         totalBytes: 0, completed: 0, updatedAt: 0,
       };
       folder.records.push(d);
@@ -183,6 +196,47 @@ export function DownloadsScreen({ navigation }: any) {
   const resume = async (d: DownloadRecord) => {
     const message = await resumeDownload(d.key).catch(() => 'Download could not be resumed.');
     if (message && !/resumed|started/i.test(message)) showDialog('MaxMovies', message);
+  };
+  const openPicker = async (f: Folder) => {
+    setPicker(f); setPickerDetail(null); setPickerError('');
+    setPickerSelected(new Set()); setQueueMsg(''); setPickerLoading(true);
+    try {
+      const detail = await movieService.detail(f.id);
+      const seasons = (detail.seasons ?? []).filter((s) => s.maxEpisode > 0);
+      if (!seasons.length) throw new Error('no-seasons');
+      setPickerDetail(detail);
+      const downloadedSeasons = f.records.map((r) => r.season || 1);
+      const preferred = Math.max(...downloadedSeasons, 0);
+      setPickerSeason(seasons.some((s) => s.season === preferred)
+        ? preferred : (seasons.find((s) => s.season > 0)?.season ?? seasons[0].season));
+    } catch {
+      setPickerError('Could not load episodes. Check your connection and try again.');
+    } finally { setPickerLoading(false); }
+  };
+  // Live status per episode for the open picker, from current records.
+  const pickerStatus = (season: number, episode: number) => items.find(
+    (d) => d.id === picker?.id && (d.season || 0) === season && d.episode === episode,
+  );
+  const queueSelected = async () => {
+    if (!pickerDetail || !pickerSelected.size || queueing) return;
+    const picks = [...pickerSelected]
+      .map((k) => k.split(':').map(Number) as [number, number])
+      .sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+    setQueueing(true);
+    let started = 0; let unavailable = 0;
+    for (let i = 0; i < picks.length; i++) {
+      const [s, e] = picks[i];
+      setQueueMsg(`Queueing ${i + 1} of ${picks.length} — S${s} E${e}…`);
+      try {
+        const msg = await startDownload(pickerDetail, s, e, 'series');
+        if (/unavailable|cancelled/i.test(msg)) unavailable += 1; else started += 1;
+      } catch { unavailable += 1; }
+    }
+    setQueueing(false); setPickerSelected(new Set());
+    setQueueMsg(started
+      ? `${started} episode(s) added to Downloads${unavailable ? ` • ${unavailable} unavailable` : ''}.`
+      : 'Those episodes could not be downloaded from this source.');
+    load().catch(() => {});
   };
   const playOffline = (d: DownloadRecord, folder?: Folder) => {
     if (downloadKindOf(d) === 'drama') {
@@ -299,6 +353,19 @@ export function DownloadsScreen({ navigation }: any) {
         </Pressable>
         {open ? (
           <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 9, paddingVertical: 4 }}>
+            {f.kind === 'series' && f.id ? (
+              <Pressable onPress={() => openPicker(f)} accessibilityLabel={`Download more episodes of ${f.title}`}
+                style={{
+                  flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
+                  marginTop: 6, marginBottom: 4, paddingVertical: 9, borderRadius: 999,
+                  backgroundColor: colors.accent,
+                }}>
+                <Ionicons name="download-outline" size={16} color="#fff" />
+                <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12.5 }}>
+                  Download more episodes
+                </Text>
+              </Pressable>
+            ) : null}
             {f.records.map((d) => (
               <View key={d.key} style={{
                 flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 7,
@@ -504,6 +571,173 @@ export function DownloadsScreen({ navigation }: any) {
           </View>
         ))}
       </ScrollView>
+
+      {/* Download more episodes picker: remaining episodes of a series
+          already in Downloads, queued without searching for it again. */}
+      <Modal visible={!!picker} transparent animationType="slide"
+        onRequestClose={() => { if (!queueing) setPicker(null); }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', justifyContent: 'flex-end' }}>
+          <Pressable style={{ flex: 1 }} onPress={() => { if (!queueing) setPicker(null); }} />
+          <View style={{
+            maxHeight: '88%', borderTopLeftRadius: 22, borderTopRightRadius: 22,
+            backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.border,
+            paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16,
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {picker ? thumb(picker.cover, 'series', 40, 56) : null}
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '900' }}>
+                  {picker?.title}
+                </Text>
+                <Text style={{ color: colors.muted, fontSize: 11.5, marginTop: 2 }}>
+                  Pick episodes to download — no need to search again.
+                </Text>
+              </View>
+              <Pressable hitSlop={8} accessibilityLabel="Close episode picker"
+                onPress={() => { if (!queueing) setPicker(null); }}
+                style={{
+                  width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
+                  backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
+                }}>
+                <Ionicons name="close" size={18} color={colors.text} />
+              </Pressable>
+            </View>
+
+            {pickerLoading ? (
+              <View style={{ alignItems: 'center', paddingVertical: 34, gap: 10 }}>
+                <ActivityIndicator color={colors.accent} />
+                <Text style={{ color: colors.muted, fontSize: 12.5 }}>Loading episodes…</Text>
+              </View>
+            ) : pickerError || !pickerDetail ? (
+              <View style={{ alignItems: 'center', paddingVertical: 28, gap: 12 }}>
+                <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>
+                  {pickerError || 'Episodes unavailable.'}
+                </Text>
+                {picker ? (
+                  <Pressable onPress={() => openPicker(picker)} style={{
+                    paddingHorizontal: 18, paddingVertical: 9, borderRadius: 999,
+                    backgroundColor: colors.accent,
+                  }}>
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12.5 }}>Try again</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : (() => {
+              const seasons = (pickerDetail.seasons ?? []).filter((s) => s.maxEpisode > 0);
+              const maxEp = seasons.find((s) => s.season === pickerSeason)?.maxEpisode ?? 0;
+              const episodes = Array.from({ length: maxEp }, (_, i) => i + 1);
+              const remaining = episodes.filter((ep) => {
+                const st = pickerStatus(pickerSeason, ep)?.status;
+                return st !== 'completed' && st !== 'downloading' && st !== 'paused';
+              });
+              return (
+                <>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 7, paddingVertical: 12 }}>
+                    {seasons.map((s) => (
+                      <Pressable key={s.season} onPress={() => setPickerSeason(s.season)}
+                        style={{
+                          paddingHorizontal: 13, paddingVertical: 7, borderRadius: 16, borderWidth: 1,
+                          backgroundColor: pickerSeason === s.season ? colors.accent : colors.card,
+                          borderColor: colors.border,
+                        }}>
+                        <Text style={{
+                          color: pickerSeason === s.season ? '#fff' : colors.text,
+                          fontWeight: '800', fontSize: 12.5,
+                        }}>{s.season === 0 ? 'Specials' : `Season ${s.season}`}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                    <Text style={{ color: colors.muted, fontSize: 11.5, flex: 1 }}>
+                      {remaining.length} remaining in this season
+                    </Text>
+                    <Pressable hitSlop={6} onPress={() => setPickerSelected(new Set(
+                      remaining.map((ep) => `${pickerSeason}:${ep}`),
+                    ))}>
+                      <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 12 }}>
+                        Select all remaining
+                      </Text>
+                    </Pressable>
+                    {pickerSelected.size ? (
+                      <Pressable hitSlop={6} style={{ marginLeft: 14 }}
+                        onPress={() => setPickerSelected(new Set())}>
+                        <Text style={{ color: colors.muted, fontWeight: '800', fontSize: 12 }}>Clear</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <ScrollView showsVerticalScrollIndicator={false}>
+                    {episodes.map((ep) => {
+                      const rec = pickerStatus(pickerSeason, ep);
+                      const done = rec?.status === 'completed';
+                      const active = rec?.status === 'downloading' || rec?.status === 'paused';
+                      const key = `${pickerSeason}:${ep}`;
+                      const checked = pickerSelected.has(key);
+                      return (
+                        <Pressable key={ep} disabled={done || active || queueing}
+                          onPress={() => setPickerSelected((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(key)) next.delete(key); else next.add(key);
+                            return next;
+                          })}
+                          style={{
+                            flexDirection: 'row', alignItems: 'center', gap: 10,
+                            paddingHorizontal: 11, paddingVertical: 10, marginBottom: 7,
+                            borderRadius: 13, borderWidth: 1,
+                            backgroundColor: checked ? colors.surface : colors.card,
+                            borderColor: checked ? colors.accent : colors.border,
+                            opacity: done || active ? 0.75 : 1,
+                          }}>
+                          <Ionicons
+                            name={done ? 'checkmark-circle' : active ? 'hourglass-outline'
+                              : checked ? 'checkbox' : 'square-outline'}
+                            size={21}
+                            color={done ? '#22C55E' : checked ? colors.accent : colors.muted} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: colors.text, fontWeight: '800', fontSize: 13 }}>
+                              Episode {ep}
+                            </Text>
+                            <Text style={{ color: colors.muted, fontSize: 11, marginTop: 1 }}>
+                              {pickerSeason === 0 ? 'Specials' : `Season ${pickerSeason}`}
+                              {rec?.status === 'failed' ? ' • Failed before — tap to retry' : ''}
+                            </Text>
+                          </View>
+                          <Text style={{
+                            fontSize: 11, fontWeight: '900',
+                            color: done ? '#22C55E' : active ? colors.accent : colors.muted,
+                          }}>
+                            {done ? 'Downloaded' : rec?.status === 'downloading' ? 'Downloading'
+                              : rec?.status === 'paused' ? 'Queued' : ''}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    {!episodes.length ? (
+                      <Text style={{ color: colors.muted, fontSize: 12.5, paddingVertical: 16 }}>
+                        No episodes listed for this season.
+                      </Text>
+                    ) : null}
+                  </ScrollView>
+                  {queueMsg ? (
+                    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>{queueMsg}</Text>
+                  ) : null}
+                  <Pressable disabled={!pickerSelected.size || queueing} onPress={queueSelected}
+                    style={{
+                      marginTop: 10, paddingVertical: 13, borderRadius: 999, alignItems: 'center',
+                      backgroundColor: pickerSelected.size && !queueing ? colors.accent : colors.border,
+                    }}>
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 13.5 }}>
+                      {queueing ? 'Queueing…' : pickerSelected.size
+                        ? `Download ${pickerSelected.size} episode${pickerSelected.size === 1 ? '' : 's'}`
+                        : 'Select episodes to download'}
+                    </Text>
+                  </Pressable>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
