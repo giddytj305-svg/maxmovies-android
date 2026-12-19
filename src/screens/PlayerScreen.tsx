@@ -298,7 +298,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   const blackShows = useQuery({
     queryKey: ['must-watch-black-shows-v2'], queryFn: blackShowsService.mustWatch,
     staleTime: 12 * 60 * 60 * 1000,
-    enabled: !!p.id && !p.localUri && !p.liveChannelId && !p.directSources?.length,
+    enabled: !!p.id && !!p.detailPath && !p.localUri && !p.live && !p.liveChannelId && !p.directUrl && !p.directSources?.length,
   });
   // Offline player: other downloaded content below instead of online rails.
   const [otherDownloads, setOtherDownloads] = useState<DownloadRecord[]>([]);
@@ -1031,7 +1031,7 @@ export default function PlayerScreen({ route, navigation }: any) {
             </View>
           ) : null}
 
-          {!p.localUri && (blackShows.data ?? []).filter((t) => t.id !== p.id).length ? (
+          {!p.localUri && !p.live && !p.liveChannelId && !p.directUrl && !p.directSources?.length && (blackShows.data ?? []).filter((t) => t.id !== p.id).length ? (
             <Rail title="Must-watch Black Shows"
               items={(blackShows.data ?? []).filter((t) => t.id !== p.id)}
               onPressItem={(t) => navigation.navigate('Details', { id: t.id, title: t.title })} />

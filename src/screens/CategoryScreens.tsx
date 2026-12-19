@@ -69,7 +69,7 @@ export function CategoriesScreen({ navigation }: any) {
   const categories = useMemo(() => {
     const map = new Map<string, { title: string; rawTitle: string; count: number; comingSoon: boolean }>();
     for (const s of home.data?.sections ?? []) {
-      if (!s.items?.length || /short\s*drama/i.test(s.title ?? '')) continue;
+      if (!s.items?.length || /short\s*drama/i.test(s.title ?? '') || /black.*shows?|must[- ]?watch/i.test(s.title ?? '')) continue;
       const title = cleanSectionTitle(s.title);
       if (!title) continue;
       const prev = map.get(title);

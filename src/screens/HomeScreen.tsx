@@ -364,9 +364,9 @@ export default function HomeScreen({ navigation }: any) {
       ) : <Text style={[styles.note, { color: colors.muted }]}>Trending is unavailable right now.</Text>}
       </SectionFrame>
 
-      {/* API sections (server drama row excluded: Drama is footer-tab only) */}
+      {/* API sections (drama footer-only; Must-watch Black Shows only on online stream page) */}
       {(homeData?.sections ?? [])
-        .filter((s) => s.items?.length && !/short\s*drama/i.test(s.title ?? ''))
+        .filter((s) => s.items?.length && !/short\s*drama/i.test(s.title ?? '') && !/black.*shows?|must[- ]?watch/i.test(s.title ?? ''))
         .slice(0, 12).map((section, idx) => (
         <Rail key={`${section.title}-${idx}`}
           title={String(section.title ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim()}

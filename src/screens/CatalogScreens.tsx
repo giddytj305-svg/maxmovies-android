@@ -137,7 +137,7 @@ export function SectionListScreen({ route, navigation }: any) {
   const cardWidth = useGridWidth();
   const home = useQuery({ queryKey: ['home'], queryFn: homeService.home });
   const section = (home.data?.sections ?? []).find((s) => s.title === route.params.sectionTitle);
-  const items = (home.data?.sections ?? []).filter((s) => s.title === route.params.sectionTitle).flatMap((s) => s.items ?? []);
+  const items = /black.*shows?|must[- ]?watch/i.test(route.params.sectionTitle ?? '') ? [] : (home.data?.sections ?? []).filter((s) => s.title === route.params.sectionTitle).flatMap((s) => s.items ?? []);
   const header = <ScreenHeader title={route.params.sectionTitle} subtitle="From the MaxMovies catalogue" navigation={navigation} showBack />;
   if (home.isLoading) return <View style={{ flex: 1, backgroundColor: colors.bg }}>{header}<SkeletonGrid cardWidth={cardWidth} /></View>;
   if (!items.length) return <View style={{ flex: 1, backgroundColor: colors.bg }}>{header}
