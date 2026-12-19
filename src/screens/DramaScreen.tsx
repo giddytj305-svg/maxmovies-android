@@ -41,6 +41,7 @@ import { startDirectDownload, startDownload, startDramaDownload } from '../stora
 import { store } from '../storage/store';
 import { shareDrama } from '../shareTitle';
 import { useTheme } from '../context/ThemeContext';
+import { RetryButton } from '../components/ui';
 import { useOnline, useReconnect, cacheGet, cacheSet } from '../offline';
 import { useImmersive } from '../immersive';
 import type { StreamSource } from '../types';
@@ -1164,13 +1165,7 @@ export default function DramaScreen({ navigation, route }: any) {
                 {loadError ?? 'This episode is not available right now.'}
               </Text>
               <View style={styles.errorActions}>
-                <Pressable
-                  onPress={retryActive}
-                  accessibilityRole="button"
-                  style={[styles.errorBtn, { backgroundColor: accent }]}>
-                  <Ionicons name="refresh" size={16} color="#fff" />
-                  <Text style={styles.errorBtnText}>Retry</Text>
-                </Pressable>
+                <RetryButton onRetry={retryActive} style={{ backgroundColor: accent }} />
                 <Pressable
                   onPress={() => goNextDrama()}
                   accessibilityRole="button"
@@ -1378,13 +1373,7 @@ export default function DramaScreen({ navigation, route }: any) {
           Short dramas load directly on your phone and may not be
           available in every region or on every network.
         </Text>
-        <Pressable
-          onPress={loadCatalogue}
-          accessibilityRole="button"
-          style={[styles.emptyBtn, { backgroundColor: accent }]}>
-          <Ionicons name="refresh" size={16} color="#fff" />
-          <Text style={styles.emptyBtnText}>Retry</Text>
-        </Pressable>
+        <RetryButton onRetry={loadCatalogue} style={{ backgroundColor: accent, marginTop: 14 }} />
       </View>
     );
   };
@@ -1781,12 +1770,7 @@ function EpisodeSheet({
             ) : !detail && detailError ? (
               <View style={styles.sheetLoading}>
                 <Text style={styles.searchEmptyText}>{detailError}</Text>
-                <Pressable
-                  onPress={onRetryDetail}
-                  accessibilityRole="button"
-                  style={[styles.emptyBtn, { backgroundColor: accent }]}>
-                  <Text style={styles.emptyBtnText}>Retry</Text>
-                </Pressable>
+                <RetryButton onRetry={onRetryDetail} style={{ backgroundColor: accent, marginTop: 14 }} />
               </View>
             ) : (
               <FlatList

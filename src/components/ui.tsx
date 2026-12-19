@@ -32,14 +32,49 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
     <ActivityIndicator color={colors.accent} size="large" />
     <Text style={{ color: colors.muted, marginTop: 10 }}>{label}</Text></View>;
 }
+
+/** Retry button with visible loading (Max, 2026-12-19): tapping shows a
+ *  spinner + "Retrying…" and disables the button until the retry settles
+ *  (minimum 700ms so the feedback is always seen, like YouTube). */
+export function RetryButton({ onRetry, label = 'Retry', compact, style, textStyle }: {
+  onRetry: () => unknown; label?: string; compact?: boolean; style?: any; textStyle?: any;
+}) {
+  const { colors } = useTheme();
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  const press = async () => {
+    if (busy) return;
+    setBusy(true);
+    const started = Date.now();
+    try { await onRetry(); } catch { /* error state re-renders itself */ }
+    const wait = 700 - (Date.now() - started);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    if (mounted.current) setBusy(false);
+  };
+  return (
+    <PressableScale onPress={press} disabled={busy} accessibilityRole="button"
+      accessibilityState={{ disabled: busy, busy }}
+      style={[compact
+        ? { paddingHorizontal: 12, paddingVertical: 6 }
+        : { paddingHorizontal: 22, paddingVertical: 9 },
+        { borderRadius: 999, backgroundColor: colors.accent, opacity: busy ? 0.75 : 1,
+          flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, style]}>
+      {busy ? <ActivityIndicator size="small" color={colors.onAccent} /> : null}
+      <Text style={[{ color: colors.onAccent, fontWeight: '800', fontSize: compact ? 12 : undefined }, textStyle]}>
+        {busy ? 'Retrying…' : label}
+      </Text>
+    </PressableScale>
+  );
+}
+
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const { colors } = useTheme();
   return <View style={styles.center}>
     <View style={[styles.stateCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
       <Ionicons name="cloud-offline-outline" size={44} color={colors.muted} />
       <Text style={{ color: colors.text, marginTop: 10, textAlign: 'center', lineHeight: 20 }}>{message}</Text>
-      {onRetry ? <PressableScale onPress={onRetry} style={[styles.btn, { backgroundColor: colors.accent }]}>
-        <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry</Text></PressableScale> : null}
+      {onRetry ? <RetryButton onRetry={onRetry} style={{ marginTop: 14 }} /> : null}
     </View>
   </View>;
 }
@@ -59,12 +94,7 @@ export function OfflineBanner({ message, onRetry, style }: {
       <Text style={{ color: colors.text, flex: 1, fontSize: 12.5, lineHeight: 17, fontWeight: '600' }}>
         {message ?? 'No internet connection. Showing what is saved on this phone.'}
       </Text>
-      {onRetry ? (
-        <PressableScale onPress={onRetry} hitSlop={8}
-          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.accent }}>
-          <Text style={{ color: colors.onAccent, fontWeight: '800', fontSize: 12 }}>Retry</Text>
-        </PressableScale>
-      ) : null}
+      {onRetry ? <RetryButton compact onRetry={onRetry} /> : null}
     </View>
   );
 }
@@ -76,8 +106,7 @@ export function EmptyState({ message, icon = 'film-outline', actionLabel, onActi
     <View style={[styles.stateCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
       <Ionicons name={icon as any} size={40} color={colors.muted} />
       <Text style={{ color: colors.muted, marginTop: 10, textAlign: 'center', lineHeight: 20 }}>{message}</Text>
-      {actionLabel && onAction ? <PressableScale onPress={onAction} style={[styles.btn, { backgroundColor: colors.accent }]}>
-        <Text style={{ color: colors.onAccent, fontWeight: '800' }}>{actionLabel}</Text></PressableScale> : null}
+      {actionLabel && onAction ? <RetryButton onRetry={onAction} label={actionLabel} style={{ marginTop: 14 }} /> : null}
     </View>
   </View>;
 }

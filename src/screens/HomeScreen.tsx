@@ -16,6 +16,7 @@ import { tokens } from '../theme';
 import {
   PosterCard, SectionHeader, OfflineBanner, Skeleton, SkeletonRow, ProfileAvatarButton,
   NotificationBellButton, Chip, Rail, ContinueWatchingCard, RatingBadge, PressableScale,
+RetryButton,
 } from '../components/ui';
 import { store } from '../storage/store';
 import { CachedImage } from '../components/CachedImage';
@@ -315,10 +316,8 @@ export default function HomeScreen({ navigation }: any) {
           <Text style={{ color: colors.muted, marginTop: 4, textAlign: 'center', lineHeight: 18, fontSize: 12.5 }}>
             Your downloads still play. Connect to the internet and MaxMovies will load automatically.
           </Text>
-          <PressableScale onPress={() => { home.refetch(); trending.refetch(); }}
-            style={{ marginTop: 12, paddingHorizontal: 22, paddingVertical: 9, borderRadius: 999, backgroundColor: colors.accent }}>
-            <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry</Text>
-          </PressableScale>
+          <RetryButton style={{ marginTop: 12 }}
+            onRetry={() => Promise.all([home.refetch(), trending.refetch()])} />
         </View>
       ) : null}
 

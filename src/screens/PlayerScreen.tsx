@@ -244,6 +244,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   useImmersive(isFullscreen);
   const [inList, setInList] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [downloadedKeys, setDownloadedKeys] = useState<Set<string>>(new Set());
   useEffect(() => { const load = () => getCompletedDownloadKeys().then(setDownloadedKeys).catch(() => {}); load(); return onDownloadsChanged(load); }, []);
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
@@ -296,7 +297,7 @@ export default function PlayerScreen({ route, navigation }: any) {
   // Must-watch Black Shows: main ONLINE stream page only, after synopsis
   // (Max correction 2026-12-19). Never on offline/local playback.
   const blackShows = useQuery({
-    queryKey: ['must-watch-black-shows-v2'], queryFn: blackShowsService.mustWatch,
+    queryKey: ['must-watch-black-shows-v3'], queryFn: blackShowsService.mustWatch,
     staleTime: 12 * 60 * 60 * 1000,
     enabled: !!p.id && !!p.detailPath && !p.localUri && !p.live && !p.liveChannelId && !p.directUrl && !p.directSources?.length,
   });
@@ -654,13 +655,20 @@ export default function PlayerScreen({ route, navigation }: any) {
   const progressRatio = duration ? Math.max(0, Math.min(1, displaySec / duration)) : 0;
   const bufferedRatio = duration ? Math.max(0, Math.min(1, buffered / duration)) : 0;
   const subtitles = direct?.subtitles.length ? direct.subtitles : (playback.data?.subtitles ?? []);
-  const retryAll = () => {
+  const retryAll = async () => {
+    if (retrying) return;
+    // Keep the banner mounted with a spinner while retrying (Max:
+    // Retry must visibly load like YouTube, not silently do nothing).
+    setRetrying(true);
     pendingSeekRef.current = positionRef.current; // resume where it stopped
     setOfflinePaused(false);
     setFailed(null); setAttempts([]); triedRef.current.clear(); loadedUrlRef.current = null;
     probeKeyRef.current = null; setProbe(null); setProbeDone(false);
     setSourceIdx(0); setBoundaryKey((k) => k + 1); setReloadTick((k) => k + 1);
-    playback.refetch(); directQuery.refetch();
+    try {
+      await Promise.allSettled([playback.refetch(), directQuery.refetch(),
+        new Promise((r) => setTimeout(r, 1200))]);
+    } finally { setRetrying(false); }
   };
   useReconnect(online, () => {
     if (!p.localUri && (failed || offlinePaused || !streams.length)) retryAll();
@@ -749,7 +757,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           nativeControls={false} allowsFullscreen={false} allowsPictureInPicture={false}
           startsPictureInPictureAutomatically={false} contentFit={isFullscreen && fitMode==='fill' ? 'cover' : 'contain'} />
       </PlayerErrorBoundary>
-      {(streamFailed || offlinePaused || (online === false && !p.localUri)) ? (
+      {(streamFailed || offlinePaused || retrying || (online === false && !p.localUri)) ? (
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 10 }}>
           <Pressable hitSlop={10} onPress={() => navigation.goBack()}
             style={{ position: 'absolute', left: 12, top: -150, flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -760,7 +768,9 @@ export default function PlayerScreen({ route, navigation }: any) {
           {(p.cover || detail?.cover) ? null : null}
           <OfflineBanner style={{ marginHorizontal: 0, marginTop: 0 }}
             onRetry={online === false ? undefined : retryAll}
-            message={online === false
+            message={retrying
+              ? 'Retrying… reconnecting this title.'
+              : online === false
               ? 'No internet connection. Playback is paused here and will retry automatically when you reconnect.'
               : (failed ?? "This title couldn't play right now. Tap Retry to try again.")} />
         </View>

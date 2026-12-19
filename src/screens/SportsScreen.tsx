@@ -12,7 +12,7 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import {
   ErrorState, EmptyState, SectionHeader, ScreenHeader, Chip,
-  PressableScale, Skeleton,
+  PressableScale, Skeleton, RetryButton,
 } from '../components/ui';
 import { tokens } from '../theme';
 import { CachedImage } from '../components/CachedImage';
@@ -857,12 +857,8 @@ export function SportsMatchScreen({ route, navigation }: any) {
             : 'No stream yet — streams usually appear closer to kick-off. Pull down to check again.'}
         </Text>
         {!resolving ? (
-          <PressableScale onPress={retry} style={{
-            marginTop: 14, paddingHorizontal: 26, paddingVertical: 11,
-            borderRadius: 999, backgroundColor: colors.accent,
-          }}>
-            <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Check again</Text>
-          </PressableScale>
+          <RetryButton onRetry={retry} label="Check again"
+            style={{ marginTop: 14, paddingHorizontal: 26, paddingVertical: 11 }} />
         ) : (
           <ActivityIndicator color={colors.accent} style={{ marginTop: 14 }} />
         )}
@@ -998,14 +994,8 @@ export function SportsMatchScreen({ route, navigation }: any) {
             <Text style={{ color: colors.muted, textAlign: 'center', lineHeight: 19, marginTop: 5 }}>
               This match is live, but no stream is available for it right now. Try again in a few minutes.
             </Text>
-            <PressableScale
-              onPress={retry}
-              style={{
-                marginTop: 15, paddingHorizontal: 26, paddingVertical: 11,
-                borderRadius: 999, backgroundColor: colors.accent,
-              }}>
-              <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry</Text>
-            </PressableScale>
+            <RetryButton onRetry={retry}
+              style={{ marginTop: 15, paddingHorizontal: 26, paddingVertical: 11 }} />
           </View>
         ) : null}
       </View>

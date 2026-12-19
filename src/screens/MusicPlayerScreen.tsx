@@ -31,7 +31,7 @@ import {
 import { startDownload } from '../storage/downloads';
 import { store } from '../storage/store';
 import { useTheme } from '../context/ThemeContext';
-import { ErrorState, OfflineBanner, SectionHeader, BrandHeader } from '../components/ui';
+import { ErrorState, OfflineBanner, SectionHeader, BrandHeader, RetryButton } from '../components/ui';
 import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { tokens } from '../theme';
@@ -621,11 +621,7 @@ export default function MusicPlayerScreen({ route, navigation }: any) {
               <Text style={{ color: '#fff', textAlign: 'center', marginTop: 10, lineHeight: 20 }}>
                 {errorMessage}</Text>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-                <Pressable onPress={retryAll} style={{
-                  backgroundColor: colors.accent, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 999,
-                }}>
-                  <Text style={{ color: colors.onAccent, fontWeight: '800' }}>Retry</Text>
-                </Pressable>
+                <RetryButton onRetry={retryAll} style={{ paddingVertical: 11 }} />
                 {queue.length > 1 ? (
                   <Pressable onPress={() => goNext(false)} style={{
                     backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 22,

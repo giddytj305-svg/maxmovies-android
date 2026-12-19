@@ -43,27 +43,45 @@ const CURATED = [
   'Government Cheese', 'Number One on the Call Sheet', 'Diarra from Detroit',
   'The Other Black Girl', 'Black Cake', 'Uncorked', 'Harlem', 'Insecure',
 ];
-const CACHE_KEY = 'must-watch-black-shows-v2';
+const CACHE_KEY = 'must-watch-black-shows-v3';
 const CACHE_MS = 12 * 60 * 60 * 1000;
 interface Cache { at: number; items: Title[] }
 const norm = (s: string) => String(s ?? '')
   .toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
 
-async function categoryItems(): Promise<Title[]> {
-  try {
-    const home = await homeService.home();
-    const out: Title[] = []; const seen = new Set<string>();
-    for (const section of home.sections ?? []) {
-      const t = norm(section.title);
-      const isBlackShows = t.includes('black')
-        && (t.includes('show') || t.includes('must watch') || t.includes('series'));
-      if (!isBlackShows) continue;
-      for (const item of section.items ?? []) {
-        if (item?.id && !seen.has(item.id)) { seen.add(item.id); out.push(item); }
-      }
+async function categoryItemsOnce(): Promise<Title[]> {
+  const home = await homeService.home();
+  const out: Title[] = []; const seen = new Set<string>();
+  for (const section of home.sections ?? []) {
+    const t = norm(section.title);
+    // The API category is "Must-watch Black Shows" (18 titles on Max's
+    // phone). Match it broadly — any must-watch / black-shows section —
+    // so a title tweak or emoji prefix can never drop the whole rail.
+    const isBlackShows = t.includes('must watch')
+      || (t.includes('black') && (t.includes('show') || t.includes('series')));
+    if (!isBlackShows) continue;
+    for (const raw of section.items ?? []) {
+      const item: any = raw;
+      const id = String(item?.id ?? item?.subjectId ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id); out.push({ ...item, id });
     }
-    return out;
-  } catch { return []; }
+  }
+  return out;
+}
+
+async function categoryItems(): Promise<Title[]> {
+  // Retry: a single transient home failure previously returned [] and
+  // the rail fell back to a few curated search hits, then cached that
+  // small list for 12h (Max saw 3 titles while Categories showed 18).
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const items = await categoryItemsOnce();
+      if (items.length) return items;
+    } catch { /* retry below */ }
+    if (attempt < 2) await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+  }
+  return [];
 }
 
 async function resolveOne(name: string): Promise<Title | null> {
@@ -84,10 +102,20 @@ async function resolveOne(name: string): Promise<Title | null> {
 export const blackShowsService = {
   async mustWatch(): Promise<Title[]> {
     const cached = await cacheGet<Cache>(CACHE_KEY);
-    if (cached?.items?.length && Date.now() - cached.at < CACHE_MS) return cached.items;
+    const cacheFresh = !!cached?.items?.length && Date.now() - cached.at < CACHE_MS;
+    // Category first, fresh every load: all 18 API category titles lead
+    // the rail. Never early-return a cached list that could be missing
+    // them (the v2 cache-poisoning bug).
+    const category = await categoryItems();
     const found = new Map<string, Title>();
-    for (const item of await categoryItems()) found.set(item.id, item);
+    for (const item of category) found.set(item.id, item);
     const categoryIds = new Set(found.keys());
+    if (cacheFresh) {
+      for (const item of cached!.items) if (!found.has(item.id)) found.set(item.id, item);
+      // Fresh cache already holds the supplement and now includes every
+      // category title: return without re-running ~120 searches.
+      if (category.length) return [...found.values()];
+    }
     const haveTitles = new Set([...found.values()].map((i) => norm(i.title)));
     const todo = [...new Set(CURATED)].filter((n) => !haveTitles.has(norm(n)));
     let idx = 0;
@@ -106,8 +134,12 @@ export const blackShowsService = {
       if (ac === 0) return 0;
       return (order.get(norm(a.title)) ?? 999) - (order.get(norm(b.title)) ?? 999);
     });
-    if (items.length) cacheSet(CACHE_KEY, { at: Date.now(), items } satisfies Cache);
-    else if (cached?.items?.length) return cached.items;
+    // Only cache a list that includes the real category titles. A
+    // curated-only fallback must never poison the cache for 12h; the
+    // next open retries the category fetch instead.
+    if (category.length && items.length) {
+      cacheSet(CACHE_KEY, { at: Date.now(), items } satisfies Cache);
+    } else if (!items.length && cached?.items?.length) return cached.items;
     return items;
   },
 };
