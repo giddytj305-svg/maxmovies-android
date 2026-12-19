@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { movieService } from '../api/movieService';
 import { homeService } from '../api/homeService';
-import { blackShowsService } from '../api/blackShowsService';
 import { CachedImage } from '../components/CachedImage';
 import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
@@ -76,12 +75,6 @@ export default function DetailsScreen({ route, navigation }: any) {
   // arranged as Home-style rails after Cast & Crew. Real API data only.
   const forYouHome = useQuery({ queryKey: ['home'], queryFn: homeService.home, staleTime: 30 * 60 * 1000 });
   const forYouTrending = useQuery({ queryKey: ['trending', 1], queryFn: () => movieService.trending(1, 20), staleTime: 30 * 60 * 1000 });
-  // Must-watch Black Shows (v1.3.0): curated Black-led series resolved
-  // through real API search, exact-title matches only, cached 12h.
-  const blackShows = useQuery({
-    queryKey: ['must-watch-black-shows'], queryFn: blackShowsService.mustWatch,
-    staleTime: 12 * 60 * 60 * 1000,
-  });
   const [season, setSeason] = useState<number | null>(null);
   const [inList, setInList] = useState(false);
   const [resume, setResume] = useState<ProgressEntry | null>(null);
@@ -165,11 +158,8 @@ export default function DetailsScreen({ route, navigation }: any) {
       }
       if (!added) break;
     }
-    return {
-      mixed: mixed.slice(0, 18),
-      movies: mixed.filter((i) => !i.isSeries).slice(0, 14),
-      series: mixed.filter((i) => i.isSeries).slice(0, 14),
-    };
+    // One For You rail only (Max, 2026-12-19): movies + series together.
+    return { mixed: mixed.slice(0, 24) };
   })();
   const openForYou = (t: { id: string; title: string }) => navigation.push('Details', { id: t.id, title: t.title });
 
@@ -409,17 +399,8 @@ export default function DetailsScreen({ route, navigation }: any) {
       </View>
 
       {/* For You: mixed movies + series from many categories, Home rails */}
-      {forYou.mixed.length ? <>
+      {forYou.mixed.length ? (
         <Rail title="For You" items={forYou.mixed} onPressItem={openForYou} />
-        {forYou.movies.length > 3 ? <Rail title="For You Movies" items={forYou.movies} onPressItem={openForYou} /> : null}
-        {forYou.series.length > 3 ? <Rail title="For You Series" items={forYou.series} onPressItem={openForYou} /> : null}
-      </> : null}
-
-      {/* Must-watch Black Shows: real API titles only, current excluded */}
-      {(blackShows.data ?? []).filter((t) => t.id !== d.id).length ? (
-        <Rail title="Must-watch Black Shows"
-          items={(blackShows.data ?? []).filter((t) => t.id !== d.id)}
-          onPressItem={openForYou} />
       ) : null}
 
       {/* More Like This */}

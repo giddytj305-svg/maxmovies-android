@@ -18,11 +18,11 @@ import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { useImmersive } from '../immersive';
 import { movieService } from '../api/movieService';
-import { markDownloadWatched, startDownload, getCompletedDownloadKeys, completedDownloadKey, onDownloadsChanged } from '../storage/downloads';
+import { markDownloadWatched, startDownload, getCompletedDownloadKeys, completedDownloadKey, onDownloadsChanged, downloadKindOf } from '../storage/downloads';
 import { store } from '../storage/store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { shareTitle } from '../shareTitle';
-import type { StreamSource, SubtitleTrack, QualityPreference, LiveChannel } from '../types';
+import type { StreamSource, SubtitleTrack, QualityPreference, LiveChannel, DownloadRecord, Title } from '../types';
 import { liveTvService } from '../api/liveTvService';
 import { liveTvStore } from '../storage/liveTv';
 
@@ -293,12 +293,26 @@ export default function PlayerScreen({ route, navigation }: any) {
     enabled: !!p.id && !p.localUri,
   });
   const detail = detailQuery.data;
-  // Must-watch Black Shows rail on the stream page (v1.3.0), same
-  // real-API exact-title service as Details; hidden for live/sports.
+  // Must-watch Black Shows: main ONLINE stream page only, after synopsis
+  // (Max correction 2026-12-19). Never on offline/local playback.
   const blackShows = useQuery({
-    queryKey: ['must-watch-black-shows'], queryFn: blackShowsService.mustWatch,
-    staleTime: 12 * 60 * 60 * 1000, enabled: !!p.id && !p.liveChannelId,
+    queryKey: ['must-watch-black-shows-v2'], queryFn: blackShowsService.mustWatch,
+    staleTime: 12 * 60 * 60 * 1000,
+    enabled: !!p.id && !p.localUri && !p.liveChannelId && !p.directSources?.length,
   });
+  // Offline player: other downloaded content below instead of online rails.
+  const [otherDownloads, setOtherDownloads] = useState<DownloadRecord[]>([]);
+  useEffect(() => {
+    if (!p.localUri) { setOtherDownloads([]); return; }
+    const load = () => store.getDownloads().then((list) => setOtherDownloads(
+      list.filter((d) => d.status === 'completed' && d.fileUri
+        && downloadKindOf(d) !== 'drama' && downloadKindOf(d) !== 'music'
+        && d.key !== p.downloadKey
+        && !(d.id === p.id && d.season === season && d.episode === episode)),
+    )).catch(() => {});
+    load();
+    return onDownloadsChanged(load);
+  }, [p.localUri, p.downloadKey, p.id, season, episode]);
   useEffect(() => {
     if (p.id) store.getMyList().then((l) => setInList(l.some((x) => x.id === p.id))).catch(() => {});
     if (!p.preferredQuality) store.getQuality().then(setQualityPref).catch(() => {});
@@ -1017,6 +1031,30 @@ export default function PlayerScreen({ route, navigation }: any) {
             </View>
           ) : null}
 
+          {!p.localUri && (blackShows.data ?? []).filter((t) => t.id !== p.id).length ? (
+            <Rail title="Must-watch Black Shows"
+              items={(blackShows.data ?? []).filter((t) => t.id !== p.id)}
+              onPressItem={(t) => navigation.navigate('Details', { id: t.id, title: t.title })} />
+          ) : null}
+
+          {p.localUri && otherDownloads.length ? (
+            <Rail title="More Downloaded"
+              items={otherDownloads.map((d) => ({
+                id: d.key, title: d.episode ? `${d.title} S${d.season} E${d.episode}` : d.title,
+                cover: d.cover, backdrop: d.cover, year: '', rating: '', description: '',
+                genre: '', isSeries: downloadKindOf(d) === 'series', hasResource: true,
+              } satisfies Title))}
+              onPressItem={(t) => {
+                const d = otherDownloads.find((x) => x.key === t.id);
+                if (d) navigation.replace('Player', {
+                  id: d.id, detailPath: d.detailPath, title: d.title, cover: d.cover,
+                  isSeries: downloadKindOf(d) === 'series', season: d.season,
+                  episode: d.episode, localUri: d.fileUri,
+                  downloadKind: downloadKindOf(d), downloadKey: d.key, resumeSec: 0,
+                });
+              }} />
+          ) : null}
+
           {detail?.related?.length ? (
             <View>
               <SectionHeader title={detail?.isSeries ? 'Related Series' : 'Related Movies'} />
@@ -1030,11 +1068,6 @@ export default function PlayerScreen({ route, navigation }: any) {
             </View>
           ) : null}
 
-          {(blackShows.data ?? []).filter((t) => t.id !== p.id).length ? (
-            <Rail title="Must-watch Black Shows"
-              items={(blackShows.data ?? []).filter((t) => t.id !== p.id)}
-              onPressItem={(t) => navigation.navigate('Details', { id: t.id, title: t.title })} />
-          ) : null}
 
           {!detail && !p.id ? (
             <Text style={{ color: colors.muted, fontSize: 12.5, paddingHorizontal: 12, marginTop: 10, lineHeight: 18 }}>
