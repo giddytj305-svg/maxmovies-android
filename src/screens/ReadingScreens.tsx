@@ -11,7 +11,7 @@ import { newsService } from '../api/newsService';
 import { useTheme } from '../context/ThemeContext';
 import {
   Loading, ErrorState, EmptyState, Chip, PressableScale, RatingBadge,
-  ScreenHeader, BrandHeader, Skeleton,
+  ScreenHeader, BrandHeader, Skeleton, ChipRow,
 } from '../components/ui';
 import { tokens } from '../theme';
 import { CachedImage } from '../components/CachedImage';
@@ -175,23 +175,21 @@ export function NovelsScreen({ navigation }: any) {
         </View>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: 8, paddingTop: 14 }}>
+      <ChipRow gap={8} paddingTop={14}>
         <Chip label="Discover" icon="compass-outline" active={shelf === 'discover'} onPress={() => setShelf('discover')} />
         <Chip label={`Continue${reading.length ? ` (${reading.length})` : ''}`} icon="book-outline"
           active={shelf === 'continue'} onPress={() => setShelf('continue')} />
         <Chip label={`Bookmarks${bookmarks.length ? ` (${bookmarks.length})` : ''}`} icon="bookmark-outline"
           active={shelf === 'bookmarks'} onPress={() => setShelf('bookmarks')} />
-      </ScrollView>
+      </ChipRow>
 
       {shelf === 'discover' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: 8, paddingTop: 10 }}>
+        <ChipRow gap={8} paddingTop={10}>
           {NOVEL_GENRES.map((g) => (
             <Chip key={g} label={g} active={keyword.toLowerCase() === g.toLowerCase()}
               onPress={() => { setText(g); setKeyword(g); }} />
           ))}
-        </ScrollView>
+        </ChipRow>
       ) : null}
 
       {shelf === 'discover' && reading.length ? (
@@ -678,12 +676,11 @@ export function NewsScreen({ navigation }: any) {
         </View>
       </View>
       {categories.length > 2 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: 8, paddingTop: 12, paddingBottom: 4 }}>
+        <ChipRow gap={8} paddingTop={12} paddingBottom={4}>
           {categories.map((c) => (
             <Chip key={c} label={c} active={category === c} onPress={() => setCategory(c)} />
           ))}
-        </ScrollView>
+        </ChipRow>
       ) : null}
       <View style={{ height: 10 }} />
     </View>

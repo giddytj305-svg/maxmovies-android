@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Image, ActivityIndicator, StyleSheet, FlatList, Animated } from 'react-native';
+import { View, Text, Pressable, Image, ActivityIndicator, StyleSheet, FlatList, Animated, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useFocusEffect } from '@react-navigation/native';
@@ -184,6 +184,27 @@ export function Chip({ label, active, onPress, icon, chevron }: {
       <Text numberOfLines={1} style={{ color: active ? colors.onAccent : colors.text, fontWeight: '800', fontSize: 13.5, lineHeight: 17, includeFontPadding: false }}>{label}</Text>
       {chevron ? <Ionicons name="chevron-down" size={14} color={active ? colors.onAccent : colors.muted} /> : null}
     </PressableScale>
+  );
+}
+
+/** Horizontal chip row with a FIXED height. A bare horizontal ScrollView
+ *  in a flex column next to a FlatList gets shrunk below its content on
+ *  Android, so stacked rows overlapped each other (Series catalog bug,
+ *  Max 2026-12-19: Popular row sat on top of All/Movies/Series). Pinning
+ *  height + flexGrow/flexShrink 0 keeps every row fully visible. */
+export function ChipRow({ children, paddingTop = 0, paddingBottom = 0,
+  paddingHorizontal = tokens.screenPad, gap = 9, style }: {
+  children: React.ReactNode; paddingTop?: number; paddingBottom?: number;
+  paddingHorizontal?: number; gap?: number; style?: any;
+}) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false}
+      style={[{ flexGrow: 0, flexShrink: 0, height: 42 + paddingTop + paddingBottom }, style]}
+      contentContainerStyle={{
+        paddingHorizontal, gap, paddingTop, paddingBottom, alignItems: 'center',
+      }}>
+      {children}
+    </ScrollView>
   );
 }
 

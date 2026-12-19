@@ -24,6 +24,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { shareTitle } from '../shareTitle';
 import type { StreamSource, SubtitleTrack, QualityPreference, LiveChannel, DownloadRecord, Title } from '../types';
 import { liveTvService } from '../api/liveTvService';
+import { sportsService } from '../api/sportsService';
+import { clipToSource, isPlayableClip } from '../api/sportsDirect';
+import type { SportsClip, SportsMatch } from '../types';
 import { liveTvStore } from '../storage/liveTv';
 
 interface Cue { start: number; end: number; text: string }
@@ -200,6 +203,190 @@ function LiveChannelRails({ currentId, category, navigation }: any) {
       {rail(`More ${category ?? 'Live'} channels`, sameCategory)}
       {rail('Favourite channels', favChannels)}
       {rail('Recently watched', recentChannels)}
+    </>
+  );
+}
+
+/** Sports below-player fill (Max, 2026-12-19): a highlight/replay playing
+ *  in the generic player showed nothing underneath, and a live match the
+ *  same. Fill both from real sports.home data — more highlights/replays
+ *  for clips, more live + upcoming matches for live — never empty. */
+function SportsRails({ kind, currentTitle, currentClipId, currentMatchId, navigation }: any) {
+  const { colors } = useTheme();
+  const homeQ = useQuery({
+    queryKey: ['sportsHome'], queryFn: sportsService.home, staleTime: 60_000,
+  });
+  const dayRange = useMemo(() => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    return { startTime: start.getTime(), endTime: start.getTime() + 86_400_000 };
+  }, []);
+  const dayQ = useQuery({
+    queryKey: ['sportsDay', dayRange.startTime],
+    queryFn: () => sportsService.dayMatches(dayRange.startTime, dayRange.endTime),
+    staleTime: 60_000,
+  });
+  const notCurrentClip = (c: SportsClip) =>
+    (c.id || c.url) !== currentClipId && c.title !== currentTitle;
+  const highlights = (homeQ.data?.highlights ?? []).filter(isPlayableClip).filter(notCurrentClip);
+  const replays = (homeQ.data?.replays ?? []).filter(isPlayableClip).filter(notCurrentClip);
+  const allMatches = useMemo(() => {
+    const byId = new Map<string, SportsMatch>();
+    for (const m of homeQ.data?.matches ?? []) byId.set(m.id, m);
+    for (const g of dayQ.data ?? []) for (const m of g.matches) byId.set(m.id, m);
+    return [...byId.values()].filter((m) => m.id !== currentMatchId);
+  }, [homeQ.data, dayQ.data, currentMatchId]);
+  const liveMatches = allMatches.filter((m) => m.live);
+  const upcoming = allMatches.filter((m) => !m.live && !m.ended)
+    .sort((a, b) => a.startTime - b.startTime);
+  const liveEvents = (homeQ.data?.events ?? []).filter((e) => e.live && e.id !== currentMatchId);
+
+  const playClip = (clip: SportsClip) => {
+    const source = clipToSource(clip);
+    if (!source) { navigation.navigate('SportsClip', { clip }); return; }
+    navigation.replace('Player', {
+      title: clip.title || 'Sports clip', cover: clip.cover,
+      directSources: [source], sportsKind: 'highlight',
+      sportsClipId: clip.id || clip.url,
+    });
+  };
+  const clipRail = (title: string, clips: SportsClip[]) => clips.length ? (
+    <View key={title}>
+      <SectionHeader title={title} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 12, gap: 10 }}>
+        {clips.slice(0, 12).map((clip) => (
+          <Pressable key={clip.id || clip.url} onPress={() => playClip(clip)}
+            accessibilityLabel={clip.title || title} style={{ width: 196 }}>
+            <View style={{ width: 196, height: 110, borderRadius: 14, overflow: 'hidden',
+              backgroundColor: colors.card, borderWidth: 1, borderColor: colors.glassBorder }}>
+              {clip.cover ? (
+                <CachedImage uri={clip.cover} widthPx={460} recyclingKey={clip.id || clip.url}
+                  style={{ width: '100%', height: '100%' }} />
+              ) : (
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="football-outline" size={34} color={colors.muted} />
+                </View>
+              )}
+              <View style={{ position: 'absolute', alignSelf: 'center', top: 34,
+                width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(2,8,23,0.62)',
+                borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)',
+                alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="play" size={19} color="#fff" style={{ marginLeft: 2 }} />
+              </View>
+              {clip.durationSec ? (
+                <View style={{ position: 'absolute', right: 7, bottom: 7, paddingHorizontal: 6,
+                  paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(2,8,23,0.78)' }}>
+                  <Text style={{ color: '#fff', fontSize: 10.5, fontWeight: '800' }}>
+                    {fmtTime(clip.durationSec)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '700',
+              fontSize: 12.5, lineHeight: 16, marginTop: 6 }}>{clip.title || title}</Text>
+            {clip.source ? (
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11, marginTop: 1 }}>
+                {clip.source}
+              </Text>
+            ) : null}
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  ) : null;
+  const matchList = (title: string, matches: SportsMatch[]) => matches.length ? (
+    <View key={title}>
+      <SectionHeader title={title} />
+      <View style={{ paddingHorizontal: 12, gap: 8 }}>
+        {matches.slice(0, 6).map((m) => (
+          <Pressable key={m.id} onPress={() => navigation.navigate('SportsMatch', { match: m })}
+            accessibilityLabel={`${m.team1?.name || 'Home'} vs ${m.team2?.name || 'Away'}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11,
+              borderRadius: 14, borderWidth: 1, backgroundColor: colors.glass,
+              borderColor: m.live ? colors.live : colors.glassBorder }}>
+            <Ionicons name="football-outline" size={20} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 13 }}>
+                {m.team1?.name || 'Home'} vs {m.team2?.name || 'Away'}
+              </Text>
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
+                {[m.league, m.live
+                  ? `LIVE ${m.team1?.score ?? 0} : ${m.team2?.score ?? 0}`
+                  : m.startTime
+                    ? new Date(m.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+                    : ''].filter(Boolean).join('  •  ')}
+              </Text>
+            </View>
+            {m.live ? (
+              <View style={{ backgroundColor: colors.live, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 }}>
+                <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '900' }}>● LIVE</Text>
+              </View>
+            ) : (
+              <Ionicons name="chevron-forward" size={17} color={colors.muted} />
+            )}
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  ) : null;
+
+  if (homeQ.isLoading && !homeQ.data) {
+    return (
+      <View style={{ alignItems: 'center', paddingVertical: 22, gap: 9 }}>
+        <ActivityIndicator color={colors.accent} />
+        <Text style={{ color: colors.muted, fontSize: 12.5, fontWeight: '700' }}>
+          Loading more sports…
+        </Text>
+      </View>
+    );
+  }
+  if (kind === 'live') {
+    return (
+      <>
+        {matchList('More Live Sports', liveMatches)}
+        {liveEvents.length ? (
+          <View>
+            <SectionHeader title="Live Streams" />
+            <View style={{ paddingHorizontal: 12, gap: 8 }}>
+              {liveEvents.slice(0, 6).map((e) => (
+                <Pressable key={e.id} onPress={() => navigation.navigate('SportsMatch', { event: e })}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11,
+                    borderRadius: 14, borderWidth: 1, backgroundColor: colors.glass,
+                    borderColor: colors.live }}>
+                  <Ionicons name="tv-outline" size={20} color={colors.accent} />
+                  <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 13, flex: 1 }}>
+                    {e.teamA && e.teamB ? `${e.teamA} vs ${e.teamB}` : e.name || e.category || 'Live event'}
+                  </Text>
+                  <View style={{ backgroundColor: colors.live, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 }}>
+                    <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '900' }}>● LIVE</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {matchList('Upcoming Matches', upcoming)}
+        {clipRail('Latest Highlights', highlights)}
+        {!liveMatches.length && !liveEvents.length && !upcoming.length && !highlights.length ? (
+          <Text style={{ color: colors.muted, fontSize: 12.5, paddingHorizontal: 12,
+            marginTop: 12, lineHeight: 18 }}>
+            No other live sports right now — check the Sports tab for fixtures and highlights.
+          </Text>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <>
+      {clipRail('More Highlights', highlights)}
+      {clipRail('More Full Replays', replays)}
+      {matchList('Live & Upcoming Matches', [...liveMatches, ...upcoming])}
+      {!highlights.length && !replays.length && !liveMatches.length && !upcoming.length ? (
+        <Text style={{ color: colors.muted, fontSize: 12.5, paddingHorizontal: 12,
+          marginTop: 12, lineHeight: 18 }}>
+          No more highlights returned right now — pull back to the Sports tab for the latest clips.
+        </Text>
+      ) : null}
     </>
   );
 }
@@ -990,6 +1177,17 @@ export default function PlayerScreen({ route, navigation }: any) {
             <LiveChannelRails currentId={p.liveChannelId} category={p.liveCategory} navigation={navigation} />
           ) : null}
 
+          {/* Sports clip/live: more highlights or more live sports below
+              the player, never an empty page (Max, 2026-12-19). Inferred
+              for older routes: directSources without a Live TV channel
+              only come from Sports. */}
+          {(p.sportsKind || (p.directSources?.length && !p.liveChannelId)) ? (
+            <SportsRails
+              kind={p.sportsKind ?? (isLive ? 'live' : 'highlight')}
+              currentTitle={p.title} currentClipId={p.sportsClipId}
+              currentMatchId={p.sportsMatchId} navigation={navigation} />
+          ) : null}
+
           {seasons.length ? (
             <View>
               <SectionHeader title="Episodes" />
@@ -1079,7 +1277,7 @@ export default function PlayerScreen({ route, navigation }: any) {
           ) : null}
 
 
-          {!detail && !p.id ? (
+          {!detail && !p.id && !p.sportsKind && !p.directSources?.length ? (
             <Text style={{ color: colors.muted, fontSize: 12.5, paddingHorizontal: 12, marginTop: 10, lineHeight: 18 }}>
               Tap the expand button for fullscreen. Back returns here first, then leaves the player.
             </Text>

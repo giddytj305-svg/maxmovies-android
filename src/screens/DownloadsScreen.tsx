@@ -10,9 +10,14 @@ import { store } from '../storage/store';
 import {
   cancelDownload, cleanupWatchedDownloads, deleteCompletedDownloads, deleteDownload,
   downloadKindOf, getDownloadSettings, getDownloadStorageInfo, onDownloadsChanged,
-  pauseDownload, resumeDownload, startDownload, updateDownloadSettings,
+  pauseDownload, resumeDownload, startDirectDownload, startDownload, startDramaDownload,
+  updateDownloadSettings,
   type DownloadStorageInfo,
 } from '../storage/downloads';
+import {
+  dramaDetailToTitleDetail, fetchDramaDetail,
+  type DramaDetail, type DramaSeries,
+} from '../api/dramaDirect';
 import { movieService } from '../api/movieService';
 import {
   QUALITY_OPTIONS, type DownloadKind, type DownloadRecord, type DownloadSettings,
@@ -97,6 +102,9 @@ export function DownloadsScreen({ navigation }: any) {
   // fetches that series' seasons by its stored id — no searching again.
   const [picker, setPicker] = useState<Folder | null>(null);
   const [pickerDetail, setPickerDetail] = useState<TitleDetail | null>(null);
+  // Drama folders use the same picker (Max, 2026-12-19): episodes come
+  // from fetchDramaDetail by the stored subject id — no searching again.
+  const [pickerDrama, setPickerDrama] = useState<DramaDetail | null>(null);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerError, setPickerError] = useState('');
   const [pickerSeason, setPickerSeason] = useState(1);
@@ -198,17 +206,43 @@ export function DownloadsScreen({ navigation }: any) {
     if (message && !/resumed|started/i.test(message)) showDialog('MaxMovies', message);
   };
   const openPicker = async (f: Folder) => {
-    setPicker(f); setPickerDetail(null); setPickerError('');
+    setPicker(f); setPickerDetail(null); setPickerDrama(null); setPickerError('');
     setPickerSelected(new Set()); setQueueMsg(''); setPickerLoading(true);
-    try {
-      const detail = await movieService.detail(f.id);
-      const seasons = (detail.seasons ?? []).filter((s) => s.maxEpisode > 0);
-      if (!seasons.length) throw new Error('no-seasons');
-      setPickerDetail(detail);
+    const pickSeason = (seasons: { season: number; maxEpisode: number }[]) => {
       const downloadedSeasons = f.records.map((r) => r.season || 1);
       const preferred = Math.max(...downloadedSeasons, 0);
       setPickerSeason(seasons.some((s) => s.season === preferred)
         ? preferred : (seasons.find((s) => s.season > 0)?.season ?? seasons[0].season));
+    };
+    try {
+      if (f.kind === 'drama') {
+        // Rebuild the drama series from the stored download record and
+        // fetch its full episode list directly (phone-direct, with the
+        // Cinemax detail fallback inside fetchDramaDetail).
+        const series: DramaSeries = {
+          id: f.id, subjectId: f.id, title: f.title, cover: f.cover,
+          backdrop: f.cover, year: '', rating: '', description: '', genre: '',
+          isSeries: true, hasResource: true,
+          detailPath: f.records.find((r) => r.detailPath)?.detailPath,
+          tags: [], source: 'phone',
+        };
+        try {
+          const drama = await fetchDramaDetail(series);
+          const seasons = (drama.seasons ?? []).filter((x) => x.maxEpisode > 0);
+          if (!seasons.length || !drama.episodes.length) throw new Error('no-episodes');
+          setPickerDrama(drama);
+          setPickerDetail(dramaDetailToTitleDetail(drama));
+          pickSeason(seasons);
+          return;
+        } catch {
+          // Fall through to the Cinemax detail below.
+        }
+      }
+      const detail = await movieService.detail(f.id);
+      const seasons = (detail.seasons ?? []).filter((x) => x.maxEpisode > 0);
+      if (!seasons.length) throw new Error('no-seasons');
+      setPickerDetail(detail);
+      pickSeason(seasons);
     } catch {
       setPickerError('Could not load episodes. Check your connection and try again.');
     } finally { setPickerLoading(false); }
@@ -228,7 +262,28 @@ export function DownloadsScreen({ navigation }: any) {
       const [s, e] = picks[i];
       setQueueMsg(`Queueing ${i + 1} of ${picks.length} — S${s} E${e}…`);
       try {
-        const msg = await startDownload(pickerDetail, s, e, 'series');
+        let msg: string;
+        if (picker?.kind === 'drama') {
+          // Same route as the Drama page: genuine direct MP4 first,
+          // otherwise Cinemax-exact resolution. HLS/DASH never saved
+          // as a fake .mp4.
+          const ep = pickerDrama?.episodes.find((x) => x.season === s && x.number === e);
+          const direct = ep?.videoUrl
+            || pickerDrama?.directEpisodeUrls[`${s}|${e}`] || '';
+          const directMp4 = direct && !/\.(m3u8|mpd)(\?|$)/i.test(direct)
+            ? direct : undefined;
+          msg = s === 1
+            ? await startDramaDownload(pickerDetail, e, directMp4)
+            : directMp4
+              ? await startDirectDownload({
+                id: pickerDetail.id, title: pickerDetail.title, cover: pickerDetail.cover,
+                kind: 'drama', season: s, episode: e,
+                detailPath: pickerDetail.detailPath, url: directMp4,
+              })
+              : await startDownload(pickerDetail, s, e, 'drama');
+        } else {
+          msg = await startDownload(pickerDetail, s, e, 'series');
+        }
         if (/unavailable|cancelled/i.test(msg)) unavailable += 1; else started += 1;
       } catch { unavailable += 1; }
     }
@@ -353,7 +408,7 @@ export function DownloadsScreen({ navigation }: any) {
         </Pressable>
         {open ? (
           <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 9, paddingVertical: 4 }}>
-            {f.kind === 'series' && f.id ? (
+            {f.id ? (
               <Pressable onPress={() => openPicker(f)} accessibilityLabel={`Download more episodes of ${f.title}`}
                 style={{
                   flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
@@ -584,7 +639,7 @@ export function DownloadsScreen({ navigation }: any) {
             paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16,
           }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              {picker ? thumb(picker.cover, 'series', 40, 56) : null}
+              {picker ? thumb(picker.cover, picker.kind, 40, 56) : null}
               <View style={{ flex: 1 }}>
                 <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '900' }}>
                   {picker?.title}

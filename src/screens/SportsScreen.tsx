@@ -12,7 +12,7 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import {
   ErrorState, EmptyState, SectionHeader, ScreenHeader, Chip,
-  PressableScale, Skeleton, RetryButton,
+  PressableScale, Skeleton, RetryButton, ChipRow,
 } from '../components/ui';
 import { tokens } from '../theme';
 import { CachedImage } from '../components/CachedImage';
@@ -508,8 +508,7 @@ export function SportsScreen({ navigation }: any) {
         </Pressable>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: tokens.screenPad, paddingTop: 14, paddingBottom: 4 }}>
+      <ChipRow gap={8} paddingTop={14} paddingBottom={4}>
         {([
           ['all', `All (${counts.all})`],
           ['live', `Live (${counts.live})`],
@@ -518,15 +517,14 @@ export function SportsScreen({ navigation }: any) {
         ] as [StatusFilter, string][]).map(([key, label]) => (
           <Chip key={key} label={label} active={filter === key} onPress={() => setFilter(key)} />
         ))}
-      </ScrollView>
+      </ChipRow>
       {leagueNames.length > 2 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingHorizontal: tokens.screenPad, paddingTop: 8, paddingBottom: 4 }}>
+        <ChipRow gap={8} paddingTop={8} paddingBottom={4}>
           {leagueNames.map((name) => (
             <Chip key={name} label={name === 'All' ? 'All leagues' : name}
               active={leagueFilter === name} onPress={() => setLeagueFilter(name)} />
           ))}
-        </ScrollView>
+        </ChipRow>
       ) : null}
 
       {dayQ.isLoading && !fixtureGroups.length ? (
@@ -552,13 +550,12 @@ export function SportsScreen({ navigation }: any) {
         <View>
           <SectionHeader title={streamEvents.some((e) => e.live) ? 'Live Streams' : 'Stream Events'} />
           {eventCategories.length > 2 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingHorizontal: tokens.screenPad, paddingBottom: 10 }}>
+            <ChipRow gap={8} paddingBottom={10}>
               {eventCategories.map((name) => (
                 <Chip key={name} label={name} active={eventCategory === name}
                   onPress={() => setEventCategory(name)} />
               ))}
-            </ScrollView>
+            </ChipRow>
           ) : null}
           {visibleEvents.map((event) => (
             <PressableScale
@@ -708,6 +705,8 @@ export function SportsMatchScreen({ route, navigation }: any) {
       cover: match?.team1?.avatar || event?.logo || undefined,
       directSources: sources,
       live: true,
+      sportsKind: 'live',
+      sportsMatchId: match?.id ?? event?.id,
     });
   };
 
@@ -1170,7 +1169,7 @@ export function SportsClipScreen({ route, navigation }: any) {
   const watch = () => {
     const source = clip ? clipToSource(clip) : null;
     if (!source) return;
-    navigation.navigate('Player', { title: clip.title || 'Sports clip', cover: clip.cover, directSources: [source] });
+    navigation.navigate('Player', { title: clip.title || 'Sports clip', cover: clip.cover, directSources: [source], sportsKind: 'highlight', sportsClipId: clip.id || clip.url });
   };
   if (!clip) {
     return (
@@ -1322,8 +1321,7 @@ export function SportsLeagueScreen({ route, navigation }: any) {
         onRefresh={() => { dayQ.refetch(); homeQ.refetch(); }} tintColor={colors.accent} />}>
       <ScreenHeader title={league || 'League'} subtitle={season ? `Season ${season}` : 'Fixtures today'}
         navigation={navigation} showBack />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: tokens.screenPad, paddingBottom: 6 }}>
+      <ChipRow gap={8} paddingBottom={6}>
         {([
           ['live', `Live (${matches.filter((m) => m.live).length})`],
           ['today', `Today (${matches.length})`],
@@ -1332,7 +1330,7 @@ export function SportsLeagueScreen({ route, navigation }: any) {
         ] as [LeagueFilter, string][]).map(([key, label]) => (
           <Chip key={key} label={label} active={filter === key} onPress={() => setFilter(key)} />
         ))}
-      </ScrollView>
+      </ChipRow>
       {dayQ.isLoading && homeQ.isLoading ? (
         <View style={{ paddingHorizontal: tokens.screenPad, gap: 12, marginTop: 10 }}>
           <Skeleton width="100%" height={210} radius={22} />

@@ -16,7 +16,7 @@ import { tokens } from '../theme';
 import {
   PosterCard, SectionHeader, OfflineBanner, Skeleton, SkeletonRow, ProfileAvatarButton,
   NotificationBellButton, Chip, Rail, ContinueWatchingCard, RatingBadge, PressableScale,
-RetryButton,
+RetryButton, ChipRow,
 } from '../components/ui';
 import { store } from '../storage/store';
 import { CachedImage } from '../components/CachedImage';
@@ -322,22 +322,20 @@ export default function HomeScreen({ navigation }: any) {
       ) : null}
 
       {/* Category pills (mockup) + More for Drama/Music/Novels/News */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 14 }}
-        contentContainerStyle={{ paddingHorizontal: PAD, gap: 9 }}>
+      <ChipRow paddingHorizontal={PAD} style={{ marginTop: 14 }}>
         {SHORTCUTS.map((s, i) => (
           <Chip key={s.label} label={s.label} icon={s.icon} active={i === 0}
             onPress={() => navigation.navigate(s.route as any, (s as any).params)} />
         ))}
         <Chip label="More" icon="grid" chevron active={showMore} onPress={() => setShowMore((v) => !v)} />
-      </ScrollView>
+      </ChipRow>
       {showMore ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 9 }}
-          contentContainerStyle={{ paddingHorizontal: PAD, gap: 9 }}>
+        <ChipRow paddingHorizontal={PAD} style={{ marginTop: 9 }}>
           {MORE_SHORTCUTS.map((s) => (
             <Chip key={s.label} label={s.label} icon={s.icon}
               onPress={() => navigation.navigate(s.route as any)} />
           ))}
-        </ScrollView>
+        </ChipRow>
       ) : null}
 
       {/* Continue Watching */}

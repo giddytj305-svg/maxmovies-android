@@ -9,7 +9,7 @@ import { useTheme } from '../context/ThemeContext';
 import { tokens } from '../theme';
 import {
   PosterCard, ErrorState, EmptyState, ScreenHeader, BrandHeader, Chip, Skeleton, SkeletonGrid,
-  SearchResultRow, PressableScale,
+  SearchResultRow, PressableScale, ChipRow,
 } from '../components/ui';
 import { store } from '../storage/store';
 import type { Title } from '../types';
@@ -103,22 +103,20 @@ export function CatalogScreen({ route, navigation }: any) {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {header}
       {/* Filters: type + genre (derived from loaded titles), then sort. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: 9, paddingVertical: 10 }}>
+      <ChipRow paddingTop={10} paddingBottom={10}>
         {([['all', 'All'], ['movies', 'Movies'], ['series', 'Series']] as [TypeFilter, string][]).map(([v, label]) => (
           <Chip key={v} label={label} active={typeFilter === v} onPress={() => setTypeFilter(v)} />
         ))}
         {genreOptions.map((g) => (
           <Chip key={g} label={g} active={genre === g} onPress={() => setGenre(genre === g ? null : g)} />
         ))}
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: tokens.screenPad, gap: 9, paddingBottom: 4 }}>
+      </ChipRow>
+      <ChipRow paddingBottom={8}>
         {([['popular', 'Popular'], ['rating', 'Top rated'], ['newest', 'Newest']] as [SortMode, string][]).map(([v, label]) => (
           <Chip key={v} label={label} icon={v === 'rating' ? 'star' : v === 'newest' ? 'calendar-outline' : 'flame-outline'}
             active={sort === v} onPress={() => setSort(v)} />
         ))}
-      </ScrollView>
+      </ChipRow>
       {!items.length
         ? <EmptyState icon="filter-outline"
             message={baseItems.length ? 'No titles match these filters.' : 'Nothing available here right now.'}
