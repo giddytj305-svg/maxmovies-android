@@ -51,6 +51,13 @@ export const onDownloadsChanged = (fn: () => void) => {
 };
 const emit = () => listeners.forEach((f) => f());
 
+export const completedDownloadKey = (id: string, season = 0, episode = 0) => `${id}:${season}:${episode}`;
+/** Keys of completed downloads, for tick marks on download buttons. */
+export async function getCompletedDownloadKeys(): Promise<Set<string>> {
+  const list = await store.getDownloads().catch(() => [] as DownloadRecord[]);
+  return new Set(list.filter((d) => d.status === 'completed')
+    .map((d) => completedDownloadKey(d.id, d.season, d.episode)));
+}
 export const downloadKindOf = (d: DownloadRecord): DownloadKind =>
   d.kind ?? (d.episode > 0 || d.season > 0 ? 'series' : 'movie');
 

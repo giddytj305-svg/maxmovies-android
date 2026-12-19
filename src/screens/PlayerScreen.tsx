@@ -17,7 +17,7 @@ import { CachedImage } from '../components/CachedImage';
 import { useOnline, useReconnect } from '../offline';
 import { useImmersive } from '../immersive';
 import { movieService } from '../api/movieService';
-import { markDownloadWatched, startDownload } from '../storage/downloads';
+import { markDownloadWatched, startDownload, getCompletedDownloadKeys, completedDownloadKey, onDownloadsChanged } from '../storage/downloads';
 import { store } from '../storage/store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { shareTitle } from '../shareTitle';
@@ -243,6 +243,8 @@ export default function PlayerScreen({ route, navigation }: any) {
   useImmersive(isFullscreen);
   const [inList, setInList] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadedKeys, setDownloadedKeys] = useState<Set<string>>(new Set());
+  useEffect(() => { const load = () => getCompletedDownloadKeys().then(setDownloadedKeys).catch(() => {}); load(); return onDownloadsChanged(load); }, []);
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
   // Quality chosen on Details (or the saved default). Respected as a
   // preference: exact match first, otherwise nearest available silently.
@@ -948,7 +950,7 @@ export default function PlayerScreen({ route, navigation }: any) {
 
           <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 12, marginTop: 8 }}>
             {isLive ? actionBtn('arrow-back-outline', 'Channels', () => navigation.goBack()) : null}
-            {detail ? actionBtn('download-outline', downloading ? 'Starting…' : 'Download', doDownload) : null}
+            {detail ? actionBtn(downloadedKeys.has(completedDownloadKey(detail.id, season, episode)) ? 'checkmark-circle' : 'download-outline', downloading ? 'Starting…' : downloadedKeys.has(completedDownloadKey(detail.id, season, episode)) ? 'Downloaded' : 'Download', doDownload) : null}
             {detail ? actionBtn(inList ? 'checkmark' : 'add', 'My List', async () => setInList(await store.toggleMyList(detail))) : null}
             {p.id ? actionBtn('share-social-outline', 'Share', doShare) : null}
           </View>
@@ -993,7 +995,7 @@ export default function PlayerScreen({ route, navigation }: any) {
                         backgroundColor: active ? colors.accent : colors.surface,
                         borderWidth: 1, borderColor: active ? colors.accent : colors.border }}>
                       <Text style={{ color: active ? colors.onAccent : colors.text, fontWeight: '700' }}>
-                        {active ? `▶ ${ep}` : ep}</Text>
+                        {active ? `▶ ${ep}` : downloadedKeys.has(completedDownloadKey(detail?.id ?? p.id, activeSeason, ep)) ? `✓ ${ep}` : ep}</Text>
                     </Pressable>
                   );
                 })}

@@ -13,7 +13,7 @@ import {
   NotificationBellButton, ProfileAvatarButton,
 } from '../components/ui';
 import { store } from '../storage/store';
-import { startDownload } from '../storage/downloads';
+import { startDownload, getCompletedDownloadKeys, completedDownloadKey, onDownloadsChanged } from '../storage/downloads';
 import { shareTitle } from '../shareTitle';
 import { QUALITY_OPTIONS, type ProgressEntry, type QualityPreference } from '../types';
 
@@ -79,6 +79,7 @@ export default function DetailsScreen({ route, navigation }: any) {
   const [inList, setInList] = useState(false);
   const [resume, setResume] = useState<ProgressEntry | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [downloadedKeys, setDownloadedKeys] = useState<Set<string>>(new Set());
   const [quality, setQuality] = useState<QualityPreference>('auto');
   const [descExpanded, setDescExpanded] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
@@ -90,6 +91,9 @@ export default function DetailsScreen({ route, navigation }: any) {
     store.getMyList().then((l) => setInList(l.some((x) => x.id === id)));
     store.getProgress().then((l) => setResume(l.filter((x) => x.id === id).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null));
     store.getQuality().then(setQuality).catch(() => {});
+    const loadDl = () => getCompletedDownloadKeys().then(setDownloadedKeys).catch(() => {});
+    loadDl();
+    return onDownloadsChanged(loadDl);
   }, [id]);
 
   if (detail.isLoading) return <DetailsSkeleton />;
@@ -250,10 +254,12 @@ export default function DetailsScreen({ route, navigation }: any) {
 
         {/* Download / My List / Share pills */}
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 9 }}>
-          <PressableScale onPress={() => download(primary.dlSeason, primary.dlEpisode)} style={pill}>
-            <Ionicons name="download-outline" size={16} color={colors.text} />
+          <PressableScale onPress={() => download(primary.dlSeason, primary.dlEpisode)} style={pill}
+            accessibilityLabel={downloadedKeys.has(completedDownloadKey(d.id, primary.dlSeason, primary.dlEpisode)) ? 'Downloaded' : 'Download'}>
+            <Ionicons name={downloadedKeys.has(completedDownloadKey(d.id, primary.dlSeason, primary.dlEpisode)) ? 'checkmark-circle' : 'download-outline'}
+              size={16} color={downloadedKeys.has(completedDownloadKey(d.id, primary.dlSeason, primary.dlEpisode)) ? '#22C55E' : colors.text} />
             <Text style={{ color: colors.text, fontWeight: '700', fontSize: 12.5 }} numberOfLines={1}>
-              {downloading ? 'Starting…' : 'Download'}
+              {downloading ? 'Starting…' : downloadedKeys.has(completedDownloadKey(d.id, primary.dlSeason, primary.dlEpisode)) ? 'Downloaded' : 'Download'}
             </Text>
           </PressableScale>
           <PressableScale onPress={async () => setInList(await store.toggleMyList(d))} style={pill}>
@@ -352,9 +358,11 @@ export default function DetailsScreen({ route, navigation }: any) {
                   <PressableScale onPress={() => play(activeSeason, ep)} accessibilityLabel={`Play episode ${ep}`}>
                     <Ionicons name="play-circle" size={30} color={colors.accent} />
                   </PressableScale>
-                  <PressableScale onPress={() => download(activeSeason, ep)} accessibilityLabel={`Download episode ${ep}`}
+                  <PressableScale onPress={() => download(activeSeason, ep)}
+                    accessibilityLabel={downloadedKeys.has(completedDownloadKey(d.id, activeSeason, ep)) ? `Episode ${ep} downloaded` : `Download episode ${ep}`}
                     style={{ marginLeft: 12 }}>
-                    <Ionicons name="download-outline" size={19} color={colors.muted} />
+                    <Ionicons name={downloadedKeys.has(completedDownloadKey(d.id, activeSeason, ep)) ? 'checkmark-circle' : 'download-outline'}
+                      size={20} color={downloadedKeys.has(completedDownloadKey(d.id, activeSeason, ep)) ? '#22C55E' : colors.muted} />
                   </PressableScale>
                 </View>
               );

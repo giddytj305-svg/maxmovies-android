@@ -1,11 +1,11 @@
 {
   "mandatory": false,
   "notes": [
-    "Bigger, cleaner Home hero with readable titles",
-    "Developer regards card in Account",
-    "Music player simplified"
+    "Downloaded episodes and movies now show a green tick",
+    "Developer and About MaxMovies moved to your Account page",
+    "Diagnostics now visible to admin accounts only"
   ],
-  "title": "Hero polish + developer card",
+  "title": "Downloaded ticks, About on Account, admin diagnostics",
   "url": "https://github.com/giddytj305-svg/maxmovies-android/releases/latest/download/app-release.apk",
-  "version": "1.2.8"
+  "version": "1.2.9"
 }

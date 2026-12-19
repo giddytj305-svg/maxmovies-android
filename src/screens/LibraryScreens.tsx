@@ -11,6 +11,7 @@ import { store } from '../storage/store';
 export { DownloadsScreen } from './DownloadsScreen';
 import { updateService, currentVersion } from '../api/updateService';
 import { getLocalProfile, setLocalProfile, PROFILE_COLORS, PROFILE_ICONS, type LocalProfile } from '../profile/profile';
+import { supabaseDb } from '../backend/supabaseClient';
 import { notificationPermission, requestNotificationPermission, notifyUpdateAvailable, getPushStatus, registerPushToken, type PushStatus } from '../api/notifications';
 import { QUALITY_OPTIONS, type Title, type ProgressEntry, type QualityPreference, type DiagnosticsRecord } from '../types';
 import type { ThemeMode } from '../theme';
@@ -86,10 +87,27 @@ function DeveloperCard() {
         <Text style={{ color: colors.accent, fontSize: 10.5, fontWeight: '900', letterSpacing: 1 }}>DEVELOPER</Text>
         <Text style={{ color: colors.text, fontSize: 19, fontWeight: '900', marginTop: 2 }}>Max</Text>
         <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 2 }}>
-          JavaScript & backend developer. Thanks for using MaxMovies — enjoy every moment.
+          Advanced mobile & web developer building machine-learning and automation
+          products with JavaScript, TypeScript, Python, React, React Native and Node.js.
+          Thanks for using MaxMovies — enjoy every moment.
         </Text>
         <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700', marginTop: 5 }}>— Regards, Max</Text>
       </View>
+    </View>
+  );
+}
+
+function AboutAppCard() {
+  const { colors } = useTheme();
+  return (
+    <View style={{ padding: 16, borderRadius: 18, borderWidth: 1, marginTop: 10,
+      backgroundColor: colors.card, borderColor: colors.border }}>
+      <Text style={{ color: colors.accent, fontSize: 10.5, fontWeight: '900', letterSpacing: 1 }}>ABOUT MAXMOVIES</Text>
+      <Text style={{ color: colors.text, fontSize: 16, fontWeight: '900', marginTop: 3 }}>Stream • Download • Enjoy</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 4 }}>
+        Movies, series, short drama, live TV, sports and music in one fast app —
+        with offline downloads, notifications and a clean, classic design. v{currentVersion()}
+      </Text>
     </View>
   );
 }
@@ -169,6 +187,8 @@ export function ProfileScreen({ navigation }: any) {
       </Text>
       <Row icon="cloud-download-outline" label={`Check for Updates (v${currentVersion()})`} onPress={checkUpdate} />
       <Row icon="settings-outline" label="Settings" onPress={() => navigation.navigate('Settings')} />
+      <DeveloperCard />
+      <AboutAppCard />
       </View>
     </ScrollView>
   );
@@ -180,9 +200,14 @@ export function SettingsScreen({ navigation }: any) {
   const [quality, setQuality] = useState<QualityPreference>('auto');
   const [diagnostics, setDiagnostics] = useState<DiagnosticsRecord | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     store.getQuality().then(setQuality).catch(() => {});
-    store.getDiagnostics().then(setDiagnostics).catch(() => {});
+    supabaseDb.rpc<boolean>('is_admin').then((r) => {
+      const admin = r.data === true;
+      setIsAdmin(admin);
+      if (admin) store.getDiagnostics().then(setDiagnostics).catch(() => {});
+    }).catch(() => setIsAdmin(false));
   }, []);
   const pickQuality = (q: QualityPreference) => { setQuality(q); store.setQuality(q).catch(() => {}); };
   const checkUpdate = async () => {
@@ -222,13 +247,11 @@ export function SettingsScreen({ navigation }: any) {
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 24 }}>
         Default quality for playback. If it isn't available for a title, the closest quality plays automatically.
       </Text>
-      <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>About</Text>
-      <Text style={{ color: colors.muted, marginBottom: 12 }}>MaxMovies v{currentVersion()} • Developed by Max</Text>
-      <View style={{ marginBottom: 16 }}><DeveloperCard /></View>
       <Pressable onPress={checkUpdate} style={{ backgroundColor: colors.accent, padding: 14, borderRadius: 26, alignItems: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '900' }}>Check for Updates</Text></Pressable>
       {updateText ? <Text style={{ color: colors.muted, marginTop: 12, textAlign: 'center' }}>{updateText}</Text> : null}
 
+      {isAdmin ? <>
       <Text style={{ color: colors.text, fontWeight: '800', marginTop: 28, marginBottom: 10 }}>Diagnostics</Text>
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>
         Technical playback details for troubleshooting. Only needed if support asks for them.
@@ -263,6 +286,7 @@ export function SettingsScreen({ navigation }: any) {
         </View>
         : <Text style={{ color: colors.muted, marginTop: 14 }}>No playback issues recorded.</Text>
       ) : null}
+      </> : null}
           </View>
     </ScrollView>
   );
